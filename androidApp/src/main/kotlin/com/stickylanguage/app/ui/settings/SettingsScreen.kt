@@ -233,13 +233,28 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         }
     }
 
+    val limit = ui.languageLimit
+    val isSupported: (Language) -> Boolean = { lang -> limit?.supports(lang) ?: true }
+    val unsupportedNote = limit?.let { "Not supported by ${it.displayName}" }
     if (pickLearned) {
-        LanguagePicker(title = "I'm learning", selected = s.learned, onDismiss = { pickLearned = false }) {
+        LanguagePicker(
+            title = "I'm learning",
+            selected = s.learned,
+            isSupported = isSupported,
+            unsupportedNote = unsupportedNote,
+            onDismiss = { pickLearned = false },
+        ) {
             viewModel.setLearned(it); pickLearned = false
         }
     }
     if (pickExplanation) {
-        LanguagePicker(title = "Explain in", selected = s.explanation, onDismiss = { pickExplanation = false }) {
+        LanguagePicker(
+            title = "Explain in",
+            selected = s.explanation,
+            isSupported = isSupported,
+            unsupportedNote = unsupportedNote,
+            onDismiss = { pickExplanation = false },
+        ) {
             viewModel.setExplanation(it); pickExplanation = false
         }
     }
@@ -262,18 +277,20 @@ private fun LocalModelCard(
         else -> false
     }
     val failedThis = (download as? ModelDownloadState.Failed)?.takeIf { it.modelId == spec.id }
+    val languagesOk = row.unsupportedLanguages.isEmpty()
+    val canUse = row.downloaded && languagesOk
 
     StickyCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
         Column {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = row.downloaded, onClick = onSelect),
+                    .clickable(enabled = canUse, onClick = onSelect),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(
                     selected = row.selected && row.downloaded,
-                    onClick = if (row.downloaded) onSelect else null,
+                    onClick = if (canUse) onSelect else null,
                     enabled = row.downloaded,
                     colors = stickyRadioColors(),
                 )
@@ -285,6 +302,15 @@ private fun LocalModelCard(
                         color = if (row.ramOk) c.mid else c.danger,
                     )
                     Text(spec.description, style = MaterialTheme.typography.bodySmall, color = c.mid)
+                    if (!languagesOk) {
+                        val names = row.unsupportedLanguages.joinToString(" or ") { it.englishName }
+                        Text(
+                            if (row.selected) "Doesn't support $names. Translation won't work until you change the language or model."
+                            else "Doesn't support $names. Change the language first.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.danger,
+                        )
+                    }
                 }
             }
 
@@ -330,7 +356,7 @@ private fun LocalModelCard(
                         if (row.selected) {
                             Text("Active", style = MaterialTheme.typography.labelMedium, color = c.ink, modifier = Modifier.weight(1f))
                         } else {
-                            StickyTextButton("Use", onClick = onSelect)
+                            StickyTextButton("Use", onClick = onSelect, enabled = languagesOk)
                             Spacer(Modifier.weight(1f))
                         }
                         StickyTextButton("Delete", onClick = onDelete)
@@ -414,7 +440,14 @@ private fun SecretField(label: String, value: String, placeholder: String, onCom
 }
 
 @Composable
-private fun LanguagePicker(title: String, selected: Language, onDismiss: () -> Unit, onPick: (Language) -> Unit) {
+private fun LanguagePicker(
+    title: String,
+    selected: Language,
+    isSupported: (Language) -> Boolean,
+    unsupportedNote: String?,
+    onDismiss: () -> Unit,
+    onPick: (Language) -> Unit,
+) {
     val c = MaterialTheme.sticky
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -422,15 +455,30 @@ private fun LanguagePicker(title: String, selected: Language, onDismiss: () -> U
         text = {
             LazyColumn(Modifier.height(380.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 items(Language.all, key = { it.code }) { lang ->
+                    val supported = isSupported(lang)
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { onPick(lang) }
+                            .clickable(enabled = supported) { onPick(lang) }
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = lang == selected, onClick = { onPick(lang) }, colors = stickyRadioColors())
-                        Text(lang.displayName, style = MaterialTheme.typography.bodyLarge)
+                        RadioButton(
+                            selected = lang == selected,
+                            onClick = { onPick(lang) },
+                            enabled = supported,
+                            colors = stickyRadioColors(),
+                        )
+                        Column {
+                            Text(
+                                lang.displayName,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (supported) c.ink else c.mid,
+                            )
+                            if (!supported && unsupportedNote != null) {
+                                Text(unsupportedNote, style = MaterialTheme.typography.labelSmall, color = c.mid)
+                            }
+                        }
                     }
                 }
             }

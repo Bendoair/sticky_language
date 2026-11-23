@@ -1,5 +1,7 @@
 package com.stickylanguage.app.llm.local
 
+import com.stickylanguage.shared.model.Language
+
 /**
  * Curated on-device GGUF presets. Sizes and SHA-256 come from Hugging Face LFS metadata.
  */
@@ -51,6 +53,31 @@ object ModelCatalog {
             minRamMb = 4_096,
             quant = "Q4_K_M",
         ),
+        // Qwen only publishes Q8_0 for this size; Q4_K_M comes from Unsloth's GGUF build.
+        ModelSpec(
+            id = "qwen3-17b",
+            displayName = "Qwen3 1.7B",
+            description = "Newer multilingual model. Similar speed to Qwen2.5 1.5B.",
+            fileName = "Qwen3-1.7B-Q4_K_M.gguf",
+            url = "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+            bytes = 1_107_409_472L,
+            sha256 = "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
+            minRamMb = 6_144,
+            quant = "Q4_K_M",
+        ),
+        ModelSpec(
+            id = "lfm25-12b",
+            displayName = "LFM2.5 1.2B",
+            description = "Built for phone CPUs. Supports fewer languages.",
+            fileName = "LFM2.5-1.2B-Instruct-Q4_K_M.gguf",
+            url = "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/LFM2.5-1.2B-Instruct-Q4_K_M.gguf",
+            bytes = 730_895_168L,
+            sha256 = "b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5",
+            minRamMb = 4_096,
+            quant = "Q4_K_M",
+            // Model card languages that the app offers (Arabic is supported by the model but not by the app).
+            supportedLanguageCodes = setOf("en", "zh", "fr", "de", "ja", "ko", "es"),
+        ),
     )
 
     fun byId(id: String): ModelSpec? = all.firstOrNull { it.id == id }
@@ -66,7 +93,11 @@ data class ModelSpec(
     val sha256: String,
     val minRamMb: Int,
     val quant: String,
+    /** ISO 639-1 codes the model handles well; null means every app language. */
+    val supportedLanguageCodes: Set<String>? = null,
 ) {
+    fun supports(language: Language): Boolean = supportedLanguageCodes?.contains(language.code) ?: true
+
     val sizeLabel: String
         get() {
             val gb = bytes / (1024.0 * 1024.0 * 1024.0)

@@ -51,6 +51,17 @@ class SentenceChunkerTest {
     }
 
     @Test
+    fun pieces_without_letters_skip_the_model_and_the_context() = runTest {
+        val calls = mutableListOf<Pair<String, List<String>>>()
+        val result = SentenceChunker.translateEachSentence("가. 12 345. 나.", Language.KOREAN, Language.ENGLISH, 2, 1) { sentence, previous ->
+            calls += sentence to previous
+            "T"
+        }
+        assertEquals(listOf("가." to emptyList(), "나." to listOf("가.")), calls)
+        assertEquals("T 12 345. T", result.translation)
+    }
+
+    @Test
     fun echoed_prompt_markers_are_removed() = runTest {
         val result = SentenceChunker.translateEachSentence("가.", Language.KOREAN, Language.ENGLISH, 2, 1) { _, _ -> "<<<\nHello.\n>>>" }
         assertEquals("Hello.", result.translation)

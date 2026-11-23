@@ -77,7 +77,8 @@ object SentenceChunker {
         val reusable = resumeFrom
             ?.takeIf { it.sourceText == source && it.sentences.map(SentencePair::text) == parts }
             ?.sentences
-        // Punctuation-only pieces such as "..." are kept as they are; models tend to echo the prompt for them.
+        // Pieces without letters, such as "..." or OCR noise like "12 345.", are kept as they are:
+        // models tend to echo the prompt or comment that the text makes no sense.
         val initial: List<String?> = parts.mapIndexed { index, sentence ->
             if (!hasLetters(sentence)) sentence else reusable?.get(index)?.translation
         }
@@ -109,7 +110,8 @@ object SentenceChunker {
             }
     }
 
-    private fun hasLetters(text: String): Boolean = text.any { it.isLetterOrDigit() }
+    /** Digits alone don't count: numbers need no translation, and the model only comments on them. */
+    private fun hasLetters(text: String): Boolean = text.any { it.isLetter() }
 
     fun mergeBreakdowns(
         learned: Language,

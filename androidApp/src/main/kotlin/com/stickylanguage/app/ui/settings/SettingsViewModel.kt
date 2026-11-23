@@ -29,10 +29,14 @@ data class LocalModelRow(
     val downloaded: Boolean,
     val selected: Boolean,
     val ramOk: Boolean,
+    /** Selected app languages this model doesn't support. While non-empty, the model can't be picked. */
+    val unsupportedLanguages: List<Language>,
 )
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
+    /** The active on-device model, when it supports only some languages; it limits the language pickers. */
+    val languageLimit: ModelSpec? = null,
     val localModels: List<LocalModelRow> = emptyList(),
     val download: ModelDownloadState = ModelDownloadState.Idle,
     val deviceRamMb: Int = 0,
@@ -49,14 +53,17 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     val ui: StateFlow<SettingsUiState> = combine(repo.settings, downloader.state) { settings, download ->
+        val selectedLanguages = listOf(settings.learned, settings.explanation).distinct()
         SettingsUiState(
             settings = settings,
+            languageLimit = settings.languageLimit(),
             localModels = ModelCatalog.all.map { spec ->
                 LocalModelRow(
                     spec = spec,
                     downloaded = store.isReady(spec),
                     selected = settings.localModelId == spec.id,
                     ramOk = store.meetsRam(spec),
+                    unsupportedLanguages = selectedLanguages.filterNot(spec::supports),
                 )
             },
             download = download,
@@ -71,8 +78,14 @@ class SettingsViewModel @Inject constructor(
 
     val ankiDroidInstalled: Boolean get() = ankiDroid.isInstalled()
 
-    fun setLearned(l: Language) = launch { repo.setLearned(l) }
-    fun setExplanation(l: Language) = launch { repo.setExplanation(l) }
+    // The pickers disable unsupported languages; these checks only guard against a stale UI.
+    fun setLearned(l: Language) = launch {
+        if (repo.current().languageLimit()?.supports(l) != false) repo.setLearned(l)
+    }
+
+    fun setExplanation(l: Language) = launch {
+        if (repo.current().languageLimit()?.supports(l) != false) repo.setExplanation(l)
+    }
     fun setApiKey(v: String) = launch { repo.setApiKeyOverride(v) }
     fun setBaseUrl(v: String) = launch { repo.setBaseUrlOverride(v) }
     fun setModel(v: String) = launch { repo.setModelOverride(v) }
@@ -91,7 +104,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun selectLocalModel(id: String) = launch {
-        val previous = repo.current().localModelId
+        val current = repo.current()
+        val spec = ModelCatalog.byId(id) ?: return@launch
+        // Blocked while the chosen languages aren't supported; the card says which ones.
+        if (!spec.supports(current.learned) || !spec.supports(current.explanation)) return@launch
+        val previous = current.localModelId
         repo.setLocalModelId(id)
         if (previous != id && repo.current().llmProvider == LlmProvider.LOCAL) {
             localBackend.unload()
@@ -105,6 +122,11 @@ class SettingsViewModel @Inject constructor(
         downloader.delete(spec)
         if (selected) localBackend.unload()
     }
+
+    /** The on-device model whose language limits apply right now, or null when every language is allowed. */
+    private fun AppSettings.languageLimit(): ModelSpec? =
+        if (llmProvider != LlmProvider.LOCAL) null
+        else ModelCatalog.byId(localModelId)?.takeIf { it.supportedLanguageCodes != null }
 
     private fun launch(block: suspend () -> Unit) {
         viewModelScope.launch { block() }

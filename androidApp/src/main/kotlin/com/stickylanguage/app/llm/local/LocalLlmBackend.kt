@@ -105,6 +105,13 @@ class LocalLlmBackend @Inject constructor(
         val s = settings.current()
         val spec = ModelCatalog.byId(s.localModelId)
             ?: throw LlmException.LocalNotReady("Unknown on-device model. Pick one in Settings.")
+        val unsupported = listOf(s.learned, s.explanation).distinct().filterNot(spec::supports)
+        if (unsupported.isNotEmpty()) {
+            throw LlmException.LocalNotReady(
+                "${spec.displayName} doesn't support ${unsupported.joinToString(" or ") { it.englishName }}. " +
+                    "Pick another language or model in Settings.",
+            )
+        }
         if (!store.isReady(spec)) {
             throw LlmException.LocalNotReady("Download ${spec.displayName} in Settings before using on-device mode.")
         }
