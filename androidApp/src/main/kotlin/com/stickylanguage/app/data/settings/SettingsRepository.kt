@@ -35,6 +35,8 @@ data class AppSettings(
     val localModelId: String = ModelCatalog.DEFAULT_ID,
     val anki: AnkiDefaults = AnkiDefaults(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Shows the reading / romanization in the word pop-up. */
+    val showReading: Boolean = true,
 ) {
     val hasBuildTimeKey: Boolean get() = BuildConfig.LLM_API_KEY.isNotBlank()
 
@@ -64,6 +66,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val ankiIncludeSentence = booleanPreferencesKey("anki_include_sentence")
         val ankiExportTarget = stringPreferencesKey("anki_export_target")
         val theme = stringPreferencesKey("theme_mode")
+        val showReading = booleanPreferencesKey("show_reading")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -85,6 +88,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
                     ?: ExportTarget.AUTO,
             ),
             themeMode = p[Keys.theme]?.let { v -> ThemeMode.entries.firstOrNull { it.name == v } } ?: ThemeMode.SYSTEM,
+            showReading = p[Keys.showReading] ?: true,
         )
     }
 
@@ -104,6 +108,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setAnkiIncludeSentence(value: Boolean) = edit { it[Keys.ankiIncludeSentence] = value }
     suspend fun setAnkiExportTarget(target: ExportTarget) = edit { it[Keys.ankiExportTarget] = target.name }
     suspend fun setThemeMode(mode: ThemeMode) = edit { it[Keys.theme] = mode.name }
+    suspend fun setShowReading(value: Boolean) = edit { it[Keys.showReading] = value }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.dataStore.edit { block(it) }

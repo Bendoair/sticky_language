@@ -32,9 +32,17 @@ class RoutingLlmBackend @Inject constructor(
     override suspend fun translate(source: String, learned: Language, explain: Language): TranslationResult =
         active().translate(source, learned, explain)
 
-    override suspend fun breakdown(source: String, learned: Language, explain: Language): BreakdownResult =
-        active().breakdown(source, learned, explain)
+    override suspend fun breakdown(
+        source: String,
+        learned: Language,
+        explain: Language,
+        includeReading: Boolean,
+    ): BreakdownResult = active().breakdown(source, learned, explain, includeReading)
 
-    override suspend fun lookupWords(queries: List<WordQuery>, learned: Language, explain: Language): List<WordDetails> =
-        active().lookupWords(queries, learned, explain)
+    override suspend fun lookupWords(
+        queries: List<WordQuery>,
+        learned: Language,
+        explain: Language,
+        includeReading: Boolean,
+    ): List<WordDetails> = active().lookupWords(queries, learned, explain, includeReading)
 }

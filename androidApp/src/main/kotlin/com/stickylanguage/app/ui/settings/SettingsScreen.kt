@@ -229,6 +229,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 onSelect = { viewModel.setTheme(ThemeMode.entries[it]) },
                 modifier = Modifier.fillMaxWidth(),
             )
+            Spacer(Modifier.height(10.dp))
+            ToggleRow(title = "Show pronunciation", checked = s.showReading, onChange = viewModel::setShowReading)
             Spacer(Modifier.height(32.dp))
         }
     }

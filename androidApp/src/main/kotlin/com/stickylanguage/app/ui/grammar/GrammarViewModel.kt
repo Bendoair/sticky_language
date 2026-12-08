@@ -84,7 +84,7 @@ class GrammarViewModel @Inject constructor(
 
     fun openAnkiAdd() {
         val word = (local.value.sheet as? GrammarSheet.Word) ?: return
-        local.update { it.copy(sheet = GrammarSheet.AnkiAdd(word.lookup.toExportNote())) }
+        local.update { it.copy(sheet = GrammarSheet.AnkiAdd(word.lookup.toExportNote(ui.value.settings.showReading))) }
     }
 
     fun dismissSheet() = local.update { it.copy(sheet = null) }

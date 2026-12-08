@@ -7,7 +7,7 @@ import com.stickylanguage.shared.model.WordQuery
  * Versioned prompt templates. Keep all LLM wording here so the Android layer never builds prompts.
  */
 object LlmPrompts {
-    const val VERSION = 4
+    const val VERSION = 5
 
     private fun systemBase(learned: Language, explain: Language) = """
         You are Sticky Language, a precise language tutor.
@@ -42,12 +42,21 @@ object LlmPrompts {
         append(">>>")
     }
 
-    fun wordLookupSystem(learned: Language, explain: Language): String = systemBase(learned, explain) + "\n" + """
-        Task: explain each listed word as it is used in its sentence.
-        - Return one entry per listed word, in the same order. "surface" must be the word exactly as listed.
-        - For each word give the dictionary form, reading (romanization) when the script is not Latin, part of speech,
-          1-3 meanings, a short grammar note about attached particles/conjugation, and a short example.
-    """.trimIndent()
+    /** [includeExample] and [includeReading] must match the schema from `LlmSchemas.wordDetails`. */
+    fun wordLookupSystem(learned: Language, explain: Language, includeExample: Boolean, includeReading: Boolean): String {
+        val fields = "the dictionary form, " +
+            (if (includeReading) "reading (romanization) when the script is not Latin, " else "") +
+            "part of speech, meanings, and a short grammar note about attached particles/conjugation" +
+            if (includeExample) ", and a short example." else "."
+        return systemBase(learned, explain) + "\n" + """
+            Task: explain each listed word as it is used in its sentence.
+            - Return one entry per listed word, in the same order. "surface" must be the word exactly as listed.
+            - For each word give $fields
+            - "meanings": first the meaning of the word as used in its sentence. Add another meaning only if the word
+              has a genuinely different common sense. Most words need exactly one. Never list synonyms or rephrasings
+              of a meaning already given.
+        """.trimIndent()
+    }
 
     fun wordLookupUser(words: List<WordQuery>, learned: Language, explain: Language): String = buildString {
         appendLine("Learned language: ${learned.englishName} (${learned.code})")

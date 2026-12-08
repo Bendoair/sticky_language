@@ -8,7 +8,10 @@ import com.thalzeronlabs.llama.LlamaSession
 import com.thalzeronlabs.llama.ModelParams
 import com.thalzeronlabs.llama.SessionParams
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -61,12 +64,24 @@ class LlamaCppEngine @Inject constructor() {
         user: String,
         jsonSchema: String,
         maxTokens: Int = MAX_TOKENS,
-    ): String = withContext(Dispatchers.IO) {
+    ): String = completeStreaming(system, user, jsonSchema, maxTokens).lastOrNull().orEmpty()
+
+    /**
+     * Emits the whole output generated so far, each time a new piece arrives. The engine stays
+     * locked until the flow finishes or its collector is cancelled.
+     */
+    fun completeStreaming(
+        system: String,
+        user: String,
+        jsonSchema: String,
+        maxTokens: Int = MAX_TOKENS,
+    ): Flow<String> = flow {
         mutex.withLock {
             val current = loaded.get() ?: error("No local model loaded")
             // No session.reset() here: chat() reuses whatever start of the prompt is unchanged.
             val grammar = Grammar.jsonSchema(jsonSchema)
-            val pieces = current.session.chat(
+            val text = StringBuilder()
+            current.session.chat(
                 messages = listOf(
                     ChatMessage.system(system),
                     ChatMessage.user(user),
@@ -74,7 +89,10 @@ class LlamaCppEngine @Inject constructor() {
                 maxTokens = maxTokens,
                 grammar = grammar,
                 temperature = 0.2f,
-            ).toList()
+            ).collect { piece ->
+                text.append(piece)
+                emit(text.toString())
+            }
             current.session.lastStats?.let { stats ->
                 Log.d(
                     TAG,
@@ -84,9 +102,8 @@ class LlamaCppEngine @Inject constructor() {
                         "contextUsed=${current.session.usedTokens()}/$CONTEXT_SIZE",
                 )
             }
-            pieces.joinToString("")
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     suspend fun unload() = withContext(Dispatchers.IO) {
         mutex.withLock { releaseLocked() }

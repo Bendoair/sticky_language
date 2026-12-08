@@ -46,7 +46,11 @@ data class ReaderUi(
 ) {
     fun wordLookup(tokenIndex: Int): WordLookup? {
         val translation = session.translation ?: return null
-        val token = translation.tokens.getOrNull(tokenIndex) ?: return null
+        val stored = translation.tokens.getOrNull(tokenIndex) ?: return null
+        // While an on-device lookup streams in, show the fields that have arrived so far.
+        val preview = session.wordPreview
+            ?.takeIf { it.tokenIndex == tokenIndex && it.translatedSource == session.translatedSource && !stored.hasDetails }
+        val token = preview?.let { stored.withDetails(it.details) } ?: stored
         return WordLookup.fromToken(token, translation, settings.learned.code)
     }
 }
@@ -139,7 +143,7 @@ class ReaderViewModel @Inject constructor(
     fun openAnkiAdd() {
         val word = (local.value.sheet as? ReaderSheet.Word) ?: return
         val lookup = ui.value.wordLookup(word.tokenIndex) ?: return
-        local.update { it.copy(sheet = ReaderSheet.AnkiAdd(lookup.toExportNote())) }
+        local.update { it.copy(sheet = ReaderSheet.AnkiAdd(lookup.toExportNote(ui.value.settings.showReading))) }
     }
 
     fun dismissSheet() {
@@ -188,7 +192,7 @@ class ReaderViewModel @Inject constructor(
             // The text may have been re-translated during the fetch, which invalidates the indices.
             val current = ui.value
             if (current.session.translatedSource != st.session.translatedSource) return@launch
-            val notes = indices.mapNotNull { i -> current.wordLookup(i)?.toExportNote() }
+            val notes = indices.mapNotNull { i -> current.wordLookup(i)?.toExportNote(current.settings.showReading) }
             exportRepo.addAll(notes)
             local.update { it.copy(selected = emptySet(), multiSelect = false) }
             _messages.send("${notes.size} words added to export")

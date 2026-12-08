@@ -94,6 +94,7 @@ class SettingsViewModel @Inject constructor(
     fun setIncludeSentence(v: Boolean) = launch { repo.setAnkiIncludeSentence(v) }
     fun setExportTarget(t: ExportTarget) = launch { repo.setAnkiExportTarget(t) }
     fun setTheme(m: ThemeMode) = launch { repo.setThemeMode(m) }
+    fun setShowReading(v: Boolean) = launch { repo.setShowReading(v) }
 
     fun setProvider(provider: LlmProvider) = launch {
         val previous = repo.current().llmProvider

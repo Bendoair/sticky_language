@@ -9,12 +9,14 @@ import com.stickylanguage.shared.llm.LlmSchemas
 import com.stickylanguage.shared.llm.SentenceChunker
 import com.stickylanguage.shared.llm.WordDetailsBatch
 import com.stickylanguage.shared.llm.alignWordDetails
+import com.stickylanguage.shared.llm.parsePartialWordDetails
 import com.stickylanguage.shared.model.BreakdownResult
 import com.stickylanguage.shared.model.Language
 import com.stickylanguage.shared.model.SentenceTranslation
 import com.stickylanguage.shared.model.TranslationResult
 import com.stickylanguage.shared.model.WordDetails
 import com.stickylanguage.shared.model.WordQuery
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,14 +74,19 @@ class LocalLlmBackend @Inject constructor(
         emitAll(sentences)
     }
 
-    override suspend fun breakdown(source: String, learned: Language, explain: Language): BreakdownResult {
+    override suspend fun breakdown(
+        source: String,
+        learned: Language,
+        explain: Language,
+        includeReading: Boolean,
+    ): BreakdownResult {
         ensureReady()
         val chunks = if (SentenceChunker.shouldChunk(source)) SentenceChunker.split(source) else listOf(source.trim())
         val parts = chunks.map { chunk ->
             complete(
                 system = LlmPrompts.breakdownSystem(learned, explain),
                 user = LlmPrompts.breakdownUser(chunk, learned, explain),
-                schema = LlmSchemas.breakdown,
+                schema = LlmSchemas.breakdown(includeReading),
                 serializer = BreakdownResult.serializer(),
             )
         }
@@ -87,17 +94,74 @@ class LocalLlmBackend @Inject constructor(
     }
 
     /** One word per call: small models can't reliably emit a large structured batch. */
-    override suspend fun lookupWords(queries: List<WordQuery>, learned: Language, explain: Language): List<WordDetails> {
+    override suspend fun lookupWords(
+        queries: List<WordQuery>,
+        learned: Language,
+        explain: Language,
+        includeReading: Boolean,
+    ): List<WordDetails> {
         ensureReady()
         return queries.map { query ->
             val single = listOf(query)
             val response = complete(
-                system = LlmPrompts.wordLookupSystem(learned, explain),
+                system = LlmPrompts.wordLookupSystem(learned, explain, includeExample = false, includeReading = includeReading),
                 user = LlmPrompts.wordLookupUser(single, learned, explain),
-                schema = LlmSchemas.wordDetails,
+                schema = lookupSchema(includeReading),
                 serializer = WordDetailsBatch.serializer(),
             )
             alignWordDetails(single, response.words).single()
+        }
+    }
+
+    /**
+     * Looks up one word and emits its details as the fields finish generating. Every emission but the
+     * last is partial; the last one is the checked, complete result. Throws if no usable details arrive.
+     */
+    fun lookupWordProgressive(
+        query: WordQuery,
+        learned: Language,
+        explain: Language,
+        includeReading: Boolean,
+    ): Flow<WordDetails> = flow {
+        ensureReady()
+        val single = listOf(query)
+        val schema = lookupSchema(includeReading)
+        val system = LlmPrompts.wordLookupSystem(learned, explain, includeExample = false, includeReading = includeReading) +
+            LlmPrompts.schemaFallbackSuffix(LlmSchemas.describe(schema))
+        val user = LlmPrompts.wordLookupUser(single, learned, explain)
+        var retries = 1
+        _phase.value = LocalEnginePhase.Generating
+        try {
+            while (true) {
+                var text = ""
+                var lastPartial: WordDetails? = null
+                try {
+                    engine.completeStreaming(system = system, user = user, jsonSchema = schema.toString())
+                        .collect { soFar ->
+                            text = soFar
+                            val partial = parsePartialWordDetails(soFar)
+                            if (partial != null && partial != lastPartial) {
+                                lastPartial = partial
+                                emit(partial)
+                            }
+                        }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw LlmException.LocalNotReady("On-device generation failed: ${e.message}")
+                }
+                // Same retry rule as complete(): only output that isn't valid JSON is generated again.
+                val response = try {
+                    LlmJson.decode(WordDetailsBatch.serializer(), text)
+                } catch (e: Exception) {
+                    if (retries-- <= 0) throw LlmException.InvalidResponse("invalid JSON (${e.message?.take(120)})", e)
+                    continue
+                }
+                emit(alignWordDetails(single, response.words).single())
+                return@flow
+            }
+        } finally {
+            _phase.value = LocalEnginePhase.Idle
         }
     }
 
@@ -163,4 +227,8 @@ class LocalLlmBackend @Inject constructor(
         engine.unload()
         _phase.value = LocalEnginePhase.Idle
     }
+
+    /** No example on-device: it is the longest field to generate. */
+    private fun lookupSchema(includeReading: Boolean): JsonObject =
+        LlmSchemas.wordDetails(includeExample = false, includeReading = includeReading)
 }

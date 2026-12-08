@@ -11,10 +11,19 @@ import com.stickylanguage.shared.model.WordQuery
  */
 interface LlmBackend {
     suspend fun translate(source: String, learned: Language, explain: Language): TranslationResult
-    suspend fun breakdown(source: String, learned: Language, explain: Language): BreakdownResult
+    /** With [includeReading] false the chunk readings aren't generated and stay empty. */
+    suspend fun breakdown(source: String, learned: Language, explain: Language, includeReading: Boolean): BreakdownResult
 
-    /** Returns exactly one entry per query, in query order, or throws [LlmException]. */
-    suspend fun lookupWords(queries: List<WordQuery>, learned: Language, explain: Language): List<WordDetails>
+    /**
+     * Returns exactly one entry per query, in query order, or throws [LlmException].
+     * With [includeReading] false the reading isn't generated and stays empty.
+     */
+    suspend fun lookupWords(
+        queries: List<WordQuery>,
+        learned: Language,
+        explain: Language,
+        includeReading: Boolean,
+    ): List<WordDetails>
 }
 
 enum class LlmProvider(val label: String) {

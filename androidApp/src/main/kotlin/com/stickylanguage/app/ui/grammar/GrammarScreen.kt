@@ -155,13 +155,19 @@ fun GrammarScreen(
     }
 
     when (val sheet = ui.sheet) {
-        is GrammarSheet.Word -> WordSheet(lookup = sheet.lookup, onDismiss = viewModel::dismissSheet, onAddToAnki = viewModel::openAnkiAdd)
+        is GrammarSheet.Word -> WordSheet(
+            lookup = sheet.lookup,
+            onDismiss = viewModel::dismissSheet,
+            onAddToAnki = viewModel::openAnkiAdd,
+            showReading = ui.settings.showReading,
+        )
         is GrammarSheet.AnkiAdd -> AnkiNoteSheet(
             draft = sheet.draft,
             defaults = ui.settings.anki,
             confirmLabel = "Add to export",
             onDismiss = viewModel::dismissSheet,
             onConfirm = viewModel::confirmAnkiAdd,
+            showReading = ui.settings.showReading,
         )
         null -> Unit
     }

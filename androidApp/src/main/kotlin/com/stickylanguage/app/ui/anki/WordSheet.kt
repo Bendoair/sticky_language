@@ -93,13 +93,14 @@ fun WordSheet(
     loading: Boolean = false,
     error: String? = null,
     onRetry: (() -> Unit)? = null,
+    showReading: Boolean = true,
 ) {
     val c = MaterialTheme.sticky
     StickySheet(onDismiss = onDismiss) {
         Text(lookup.surface, style = MaterialTheme.typography.displaySmall)
         val sub = listOf(
             lookup.lemma.takeIf { it.isNotBlank() && it != lookup.surface }?.let { "→ $it" },
-            lookup.reading.takeIf { it.isNotBlank() },
+            lookup.reading.takeIf { showReading && it.isNotBlank() },
         ).filterNotNull().joinToString("  ·  ")
         if (sub.isNotBlank()) {
             Text(sub, style = MaterialTheme.typography.titleMedium, color = c.mid)
@@ -117,18 +118,21 @@ fun WordSheet(
         SectionLabel("Meaning")
         Spacer(Modifier.height(4.dp))
         when {
-            loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+            error != null -> ErrorBanner(error, onRetry = onRetry)
+
+            // On-device lookups stream in, so meanings can already show while the rest loads.
+            lookup.meanings.isNotEmpty() -> lookup.meanings.forEachIndexed { i, m ->
+                Text("${i + 1}. $m", style = MaterialTheme.typography.bodyLarge)
+            }
+
+            !loading -> Text("—", style = MaterialTheme.typography.bodyLarge)
+        }
+        if (loading && error == null) {
+            if (lookup.meanings.isNotEmpty()) Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.ink)
                 Spacer(Modifier.width(12.dp))
                 Text("Looking up…", style = MaterialTheme.typography.bodyMedium)
-            }
-
-            error != null -> ErrorBanner(error, onRetry = onRetry)
-
-            lookup.meanings.isEmpty() -> Text("—", style = MaterialTheme.typography.bodyLarge)
-
-            else -> lookup.meanings.forEachIndexed { i, m ->
-                Text("${i + 1}. $m", style = MaterialTheme.typography.bodyLarge)
             }
         }
 

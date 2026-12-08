@@ -46,6 +46,7 @@ fun AnkiNoteSheet(
     onDismiss: () -> Unit,
     onConfirm: (ExportNote) -> Unit,
     onDelete: (() -> Unit)? = null,
+    showReading: Boolean = true,
 ) {
     val c = MaterialTheme.sticky
 
@@ -68,7 +69,9 @@ fun AnkiNoteSheet(
 
             SectionLabel("Card content")
             OutlinedTextField(value = word, onValueChange = { word = it }, label = { Text("Word") }, singleLine = true, colors = fieldColors, shape = fieldShape, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = reading, onValueChange = { reading = it }, label = { Text("Reading") }, singleLine = true, colors = fieldColors, shape = fieldShape, modifier = Modifier.fillMaxWidth())
+            if (showReading) {
+                OutlinedTextField(value = reading, onValueChange = { reading = it }, label = { Text("Reading") }, singleLine = true, colors = fieldColors, shape = fieldShape, modifier = Modifier.fillMaxWidth())
+            }
             OutlinedTextField(value = meaning, onValueChange = { meaning = it }, label = { Text("Meaning") }, colors = fieldColors, shape = fieldShape, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = grammar, onValueChange = { grammar = it }, label = { Text("Grammar note") }, colors = fieldColors, shape = fieldShape, modifier = Modifier.fillMaxWidth())
 
@@ -118,7 +121,7 @@ fun AnkiNoteSheet(
                     onConfirm(
                         draft.copy(
                             word = word.trim(),
-                            reading = reading.trim(),
+                            reading = if (showReading) reading.trim() else "",
                             meaning = meaning.trim(),
                             grammar = grammar.trim(),
                             sentence = sentence.trim(),

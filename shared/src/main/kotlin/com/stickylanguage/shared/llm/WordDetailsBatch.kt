@@ -11,6 +11,16 @@ data class WordDetailsBatch(
 )
 
 /**
+ * Details of the first word in a response that is still being generated: only the fields that are
+ * already finished are filled. Null while nothing usable has arrived yet. Never use the result as final
+ * details; it hasn't been checked by [alignWordDetails].
+ */
+fun parsePartialWordDetails(partialResponse: String): WordDetails? {
+    val closed = PartialJson.close(LlmJson.stripFences(partialResponse)) ?: return null
+    return runCatching { LlmJson.decode(WordDetailsBatch.serializer(), closed) }.getOrNull()?.words?.firstOrNull()
+}
+
+/**
  * Returns one entry per query, in query order. Matches by position when the counts agree and by
  * surface otherwise. Throws if a word has no usable details, so a blank result is never shown or exported.
  */

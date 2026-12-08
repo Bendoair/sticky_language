@@ -291,6 +291,7 @@ fun ReaderScreen(
                 loading = s.lookingUpWord == sheet.tokenIndex,
                 error = s.wordLookupError,
                 onRetry = { viewModel.retryWord(sheet.tokenIndex) },
+                showReading = ui.settings.showReading,
             )
         }
         is ReaderSheet.AnkiAdd -> AnkiNoteSheet(
@@ -299,6 +300,7 @@ fun ReaderScreen(
             confirmLabel = "Add to export",
             onDismiss = viewModel::dismissSheet,
             onConfirm = viewModel::confirmAnkiAdd,
+            showReading = ui.settings.showReading,
         )
         null -> Unit
     }

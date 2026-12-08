@@ -54,21 +54,31 @@ class RemoteLlmBackend(
             ).translation
         }
 
-    override suspend fun breakdown(source: String, learned: Language, explain: Language): BreakdownResult =
+    override suspend fun breakdown(
+        source: String,
+        learned: Language,
+        explain: Language,
+        includeReading: Boolean,
+    ): BreakdownResult =
         complete(
             schemaName = "sticky_breakdown",
-            schema = LlmSchemas.breakdown,
+            schema = LlmSchemas.breakdown(includeReading),
             system = LlmPrompts.breakdownSystem(learned, explain),
             user = LlmPrompts.breakdownUser(source, learned, explain),
             serializer = BreakdownResult.serializer(),
         )
 
-    override suspend fun lookupWords(queries: List<WordQuery>, learned: Language, explain: Language): List<WordDetails> =
+    override suspend fun lookupWords(
+        queries: List<WordQuery>,
+        learned: Language,
+        explain: Language,
+        includeReading: Boolean,
+    ): List<WordDetails> =
         queries.chunked(LOOKUP_BATCH_SIZE).flatMap { batch ->
             val response = complete(
                 schemaName = "sticky_word_details",
-                schema = LlmSchemas.wordDetails,
-                system = LlmPrompts.wordLookupSystem(learned, explain),
+                schema = LlmSchemas.wordDetails(includeExample = true, includeReading = includeReading),
+                system = LlmPrompts.wordLookupSystem(learned, explain, includeExample = true, includeReading = includeReading),
                 user = LlmPrompts.wordLookupUser(batch, learned, explain),
                 serializer = WordDetailsBatch.serializer(),
                 maxTokens = (batch.size * 250 + 1024).coerceIn(MIN_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS),

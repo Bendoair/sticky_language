@@ -20,9 +20,10 @@ data class WordLookup(
     val sentenceTranslation: String,
     val languageCode: String,
 ) {
-    fun toExportNote(): ExportNote = ExportNote(
+    /** With [includeReading] false the note has no reading, so none reaches the Anki card. */
+    fun toExportNote(includeReading: Boolean): ExportNote = ExportNote(
         word = lemma.ifBlank { surface },
-        reading = reading,
+        reading = if (includeReading) reading else "",
         meaning = meanings.joinToString("; ").ifBlank { surface },
         grammar = listOf(pos, grammar).filter { it.isNotBlank() }.joinToString(" — "),
         sentence = sentence,

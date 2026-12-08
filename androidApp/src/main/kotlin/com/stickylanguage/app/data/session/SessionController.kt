@@ -12,6 +12,7 @@ import com.stickylanguage.shared.llm.LlmProvider
 import com.stickylanguage.shared.llm.WordSegmenter
 import com.stickylanguage.shared.model.BreakdownResult
 import com.stickylanguage.shared.model.TranslationResult
+import com.stickylanguage.shared.model.WordDetails
 import com.stickylanguage.shared.model.WordQuery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +46,11 @@ data class SessionState(
     /** Index in `translation.tokens` of the word whose details are loading. */
     val lookingUpWord: Int? = null,
     val wordLookupError: String? = null,
+    /**
+     * On-device only: the fields of [lookingUpWord] that have arrived so far. Kept apart from the
+     * tokens so a cancelled lookup never leaves a half-filled word behind.
+     */
+    val wordPreview: WordPreview? = null,
 
     val breakdown: BreakdownResult? = null,
     val breakdownSource: String? = null,
@@ -55,6 +61,13 @@ data class SessionState(
     val breakdownIsStale: Boolean get() = breakdown != null && breakdownSource != sourceText
     val canTranslate: Boolean get() = sourceText.isNotBlank() && !translating && !ocrInProgress
 }
+
+/** Partial details for the token at [tokenIndex] of the translation made for [translatedSource]. */
+data class WordPreview(
+    val tokenIndex: Int,
+    val translatedSource: String?,
+    val details: WordDetails,
+)
 
 /**
  * Owns the session and the explicit LLM triggers. Nothing here runs on text edits;
@@ -199,12 +212,17 @@ class SessionController @Inject constructor(
         _state.update { it.copy(lookingUpWord = index) }
         wordJob = scope.launch {
             try {
-                fetchMissingWordDetails(listOf(index))
-                _state.update { it.copy(lookingUpWord = null) }
+                when (settings.current().llmProvider) {
+                    LlmProvider.LOCAL -> fetchWordOnDevice(index)
+                    LlmProvider.CLOUD -> fetchMissingWordDetails(listOf(index))
+                }
+                _state.update { it.copy(lookingUpWord = null, wordPreview = null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(lookingUpWord = null, wordLookupError = e.message ?: "Word lookup failed") }
+                _state.update {
+                    it.copy(lookingUpWord = null, wordPreview = null, wordLookupError = e.message ?: "Word lookup failed")
+                }
             }
         }
     }
@@ -212,7 +230,22 @@ class SessionController @Inject constructor(
     fun cancelWordLookup() {
         wordJob?.cancel()
         wordJob = null
-        _state.update { it.copy(lookingUpWord = null, wordLookupError = null) }
+        _state.update { it.copy(lookingUpWord = null, wordLookupError = null, wordPreview = null) }
+    }
+
+    /** On-device generation is slow, so the open word card shows each field as soon as it arrives. */
+    private suspend fun fetchWordOnDevice(index: Int) {
+        val start = _state.value
+        val translation = start.translation ?: return
+        val token = translation.tokens.getOrNull(index) ?: return
+        val query = WordQuery(token.surface, translation.sentenceOf(token)?.text ?: translation.sourceText)
+        val s = settings.current()
+        val details = local.lookupWordProgressive(query, s.learned, s.explanation, includeReading = s.showReading)
+            .onEach { partial ->
+                _state.update { it.copy(wordPreview = WordPreview(index, start.translatedSource, partial)) }
+            }
+            .last()
+        storeWordDetails(start, mapOf(index to details))
     }
 
     /** Stores details on the tokens at [indices], skipping those already loaded. Throws on failure. */
@@ -226,7 +259,12 @@ class SessionController @Inject constructor(
             WordQuery(token.surface, translation.sentenceOf(token)?.text ?: translation.sourceText)
         }
         val s = settings.current()
-        val details = missing.zip(llm.lookupWords(queries, s.learned, s.explanation)).toMap()
+        val details = missing.zip(llm.lookupWords(queries, s.learned, s.explanation, includeReading = s.showReading)).toMap()
+        storeWordDetails(start, details)
+    }
+
+    /** Puts [details] (by token index) on the tokens, if the translation is still the one [start] had. */
+    private fun storeWordDetails(start: SessionState, details: Map<Int, WordDetails>) {
         _state.update { current ->
             // Indices only apply to the translation they were requested for.
             val latest = current.translation
@@ -250,7 +288,7 @@ class SessionController @Inject constructor(
         breakdownJob = scope.launch {
             val s = settings.current()
             try {
-                val result = llm.breakdown(source, s.learned, s.explanation)
+                val result = llm.breakdown(source, s.learned, s.explanation, includeReading = s.showReading)
                 _state.update { it.copy(breakdown = result, breakdownSource = it.sourceText, breakingDown = false) }
             } catch (e: CancellationException) {
                 throw e

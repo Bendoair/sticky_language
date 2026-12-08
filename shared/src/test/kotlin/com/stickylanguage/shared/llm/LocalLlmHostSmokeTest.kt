@@ -69,13 +69,13 @@ class LocalLlmHostSmokeTest {
         val learned = Language.KOREAN
         val explain = Language.ENGLISH
         val system = LlmPrompts.breakdownSystem(learned, explain) +
-            LlmPrompts.schemaFallbackSuffix(LlmSchemas.describe(LlmSchemas.breakdown))
+            LlmPrompts.schemaFallbackSuffix(LlmSchemas.describe(LlmSchemas.breakdown(includeReading = true)))
         val user = LlmPrompts.breakdownUser(source, learned, explain)
 
         val raw = runCompletion(
             system = system,
             user = user,
-            schema = LlmSchemas.breakdown.toString(),
+            schema = LlmSchemas.breakdown(includeReading = true).toString(),
             nPredict = 2048,
             label = "breakdown",
         )
