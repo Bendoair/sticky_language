@@ -104,6 +104,8 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setUseMlKitTranslation(v: Boolean) = launch { repo.setUseMlKitTranslation(v) }
+
     fun selectLocalModel(id: String) = launch {
         val current = repo.current()
         val spec = ModelCatalog.byId(id) ?: return@launch

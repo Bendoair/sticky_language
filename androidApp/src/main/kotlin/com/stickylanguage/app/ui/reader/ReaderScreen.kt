@@ -249,9 +249,10 @@ fun ReaderScreen(
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.ink)
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            when (s.localPhase) {
-                                LocalEnginePhase.LoadingModel -> "Loading on-device model…"
-                                LocalEnginePhase.Generating -> "Generating on-device…"
+                            when {
+                                s.mlKitDownloading -> "Downloading ML Kit language model…"
+                                s.localPhase == LocalEnginePhase.LoadingModel -> "Loading on-device model…"
+                                s.localPhase == LocalEnginePhase.Generating -> "Generating on-device…"
                                 else -> "Translating…"
                             },
                             style = MaterialTheme.typography.bodyMedium,

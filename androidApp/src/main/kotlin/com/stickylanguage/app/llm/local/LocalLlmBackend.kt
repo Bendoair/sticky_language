@@ -18,12 +18,17 @@ import com.stickylanguage.shared.model.WordDetails
 import com.stickylanguage.shared.model.WordQuery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonObject
 import javax.inject.Inject
@@ -45,6 +50,12 @@ class LocalLlmBackend @Inject constructor(
     private val _phase = MutableStateFlow(LocalEnginePhase.Idle)
     val phase: StateFlow<LocalEnginePhase> = _phase.asStateFlow()
 
+    /** Whole requests in progress. The engine's own lock is free between the sentences of one request. */
+    private val activeRequests = MutableStateFlow(0)
+
+    /** Held while a request starts, so [unloadWhenIdle] can't unload the model it is about to use. */
+    private val startLock = Mutex()
+
     override suspend fun translate(source: String, learned: Language, explain: Language): TranslationResult =
         translateProgressive(source, learned, explain, resumeFrom = null).last()
 
@@ -58,8 +69,7 @@ class LocalLlmBackend @Inject constructor(
         learned: Language,
         explain: Language,
         resumeFrom: TranslationResult?,
-    ): Flow<TranslationResult> = flow {
-        ensureReady()
+    ): Flow<TranslationResult> = modelFlow {
         // The engine runs one generation at a time; less context means less prompt to read on the CPU.
         val sentences = SentenceChunker.translateEachSentenceProgressive(
             source, learned, explain, contextSentences = 1, concurrency = 1, resumeFrom = resumeFrom,
@@ -79,8 +89,7 @@ class LocalLlmBackend @Inject constructor(
         learned: Language,
         explain: Language,
         includeReading: Boolean,
-    ): BreakdownResult {
-        ensureReady()
+    ): BreakdownResult = withModel {
         val chunks = if (SentenceChunker.shouldChunk(source)) SentenceChunker.split(source) else listOf(source.trim())
         val parts = chunks.map { chunk ->
             complete(
@@ -90,7 +99,7 @@ class LocalLlmBackend @Inject constructor(
                 serializer = BreakdownResult.serializer(),
             )
         }
-        return if (parts.size == 1) parts.first() else SentenceChunker.mergeBreakdowns(learned, explain, parts)
+        if (parts.size == 1) parts.first() else SentenceChunker.mergeBreakdowns(learned, explain, parts)
     }
 
     /** One word per call: small models can't reliably emit a large structured batch. */
@@ -99,9 +108,8 @@ class LocalLlmBackend @Inject constructor(
         learned: Language,
         explain: Language,
         includeReading: Boolean,
-    ): List<WordDetails> {
-        ensureReady()
-        return queries.map { query ->
+    ): List<WordDetails> = withModel {
+        queries.map { query ->
             val single = listOf(query)
             val response = complete(
                 system = LlmPrompts.wordLookupSystem(learned, explain, includeExample = false, includeReading = includeReading),
@@ -122,8 +130,7 @@ class LocalLlmBackend @Inject constructor(
         learned: Language,
         explain: Language,
         includeReading: Boolean,
-    ): Flow<WordDetails> = flow {
-        ensureReady()
+    ): Flow<WordDetails> = modelFlow {
         val single = listOf(query)
         val schema = lookupSchema(includeReading)
         val system = LlmPrompts.wordLookupSystem(learned, explain, includeExample = false, includeReading = includeReading) +
@@ -158,11 +165,35 @@ class LocalLlmBackend @Inject constructor(
                     continue
                 }
                 emit(alignWordDetails(single, response.words).single())
-                return@flow
+                return@modelFlow
             }
         } finally {
             _phase.value = LocalEnginePhase.Idle
         }
+    }
+
+    /** Loads the selected model ahead of the first request. Throws like a request would if it can't be loaded. */
+    suspend fun preload() {
+        withModel { }
+        // Nothing is generated next, so clear the phase here, unless a request has already moved it on.
+        _phase.compareAndSet(LocalEnginePhase.LoadingModel, LocalEnginePhase.Idle)
+    }
+
+    /** Loads the model if needed and keeps [unloadWhenIdle] from unloading it until [block] ends. */
+    private suspend fun <T> withModel(block: suspend () -> T): T {
+        startLock.withLock {
+            ensureReady()
+            activeRequests.update { it + 1 }
+        }
+        try {
+            return block()
+        } finally {
+            activeRequests.update { it - 1 }
+        }
+    }
+
+    private fun <T> modelFlow(block: suspend FlowCollector<T>.() -> Unit): Flow<T> = flow {
+        withModel { block() }
     }
 
     private suspend fun ensureReady() {
@@ -223,6 +254,24 @@ class LocalLlmBackend @Inject constructor(
         }
     }
 
+    /**
+     * Waits until no request is running, then unloads the model if [stillNeeded] returns true.
+     * It is checked after the wait, as the reason to unload may have passed by then.
+     */
+    suspend fun unloadWhenIdle(stillNeeded: () -> Boolean) {
+        while (true) {
+            activeRequests.first { it == 0 }
+            startLock.withLock {
+                // A request may have started since the wait ended.
+                if (activeRequests.value == 0) {
+                    if (stillNeeded()) engine.unload()
+                    return
+                }
+            }
+        }
+    }
+
+    /** Unloads now, even if a request is between two generations. */
     suspend fun unload() {
         engine.unload()
         _phase.value = LocalEnginePhase.Idle

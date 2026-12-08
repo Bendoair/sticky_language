@@ -1,10 +1,13 @@
 package com.stickylanguage.app.data.session
 
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import com.stickylanguage.app.data.settings.AppSettings
 import com.stickylanguage.app.data.settings.SettingsRepository
 import com.stickylanguage.app.llm.local.LocalEnginePhase
 import com.stickylanguage.app.llm.local.LocalLlmBackend
+import com.stickylanguage.app.llm.local.MlKitTranslator
 import com.stickylanguage.app.ocr.OcrService
 import com.stickylanguage.shared.llm.LlmBackend
 import com.stickylanguage.shared.llm.LlmException
@@ -42,6 +45,8 @@ data class SessionState(
     val translating: Boolean = false,
     val translateError: String? = null,
     val localPhase: LocalEnginePhase = LocalEnginePhase.Idle,
+    /** ML Kit is fetching a language model, which happens once per language. */
+    val mlKitDownloading: Boolean = false,
 
     /** Index in `translation.tokens` of the word whose details are loading. */
     val lookingUpWord: Int? = null,
@@ -78,6 +83,7 @@ class SessionController @Inject constructor(
     private val ocr: OcrService,
     private val llm: LlmBackend,
     private val local: LocalLlmBackend,
+    private val mlKit: MlKitTranslator,
     private val settings: SettingsRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -90,6 +96,7 @@ class SessionController @Inject constructor(
     private var breakdownJob: Job? = null
     private var wordJob: Job? = null
     private var phaseJob: Job? = null
+    private var prepareJob: Job? = null
 
     init {
         phaseJob = scope.launch {
@@ -97,12 +104,36 @@ class SessionController @Inject constructor(
                 _state.update { it.copy(localPhase = phase) }
             }
         }
+        scope.launch {
+            mlKit.downloading.collect { downloading ->
+                _state.update { it.copy(mlKitDownloading = downloading) }
+            }
+        }
+    }
+
+    /**
+     * Scan screen opened: gets the on-device translator ready while the user takes the photo. Does
+     * nothing for the cloud. Failures are only logged; the translation itself reports them.
+     */
+    fun prepareTranslation() {
+        if (prepareJob?.isActive == true) return
+        prepareJob = scope.launch {
+            val s = settings.current()
+            if (s.llmProvider != LlmProvider.LOCAL) return@launch
+            try {
+                if (s.useMlKitTranslation) mlKit.prepare(s.learned, s.explanation) else local.preload()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Preparing on-device translation failed", e)
+            }
+        }
     }
 
     /** "Type" entry point: empty editable source, no network. */
     fun startEmpty() {
         cancelAll()
-        _state.value = SessionState(localPhase = local.phase.value)
+        _state.value = SessionState(localPhase = local.phase.value, mlKitDownloading = mlKit.downloading.value)
     }
 
     /**
@@ -111,7 +142,11 @@ class SessionController @Inject constructor(
      */
     fun startFromImage(uri: Uri) {
         cancelAll()
-        _state.value = SessionState(ocrInProgress = true, localPhase = local.phase.value)
+        _state.value = SessionState(
+            ocrInProgress = true,
+            localPhase = local.phase.value,
+            mlKitDownloading = mlKit.downloading.value,
+        )
         ocrJob = scope.launch {
             val learned = settings.current().learned
             val result = runCatching { ocr.recognize(uri, learned.script) }
@@ -195,13 +230,30 @@ class SessionController @Inject constructor(
             // A full run replaces the old translation, so no old words stay tappable while it loads.
             _state.update { it.copy(translation = null, translatedSource = null) }
         }
-        return local.translateProgressive(source, s.learned, s.explanation, resumeFrom)
+        val translations = if (s.useMlKitTranslation) {
+            mlKit.translateProgressive(source, s.learned, s.explanation, resumeFrom)
+        } else {
+            local.translateProgressive(source, s.learned, s.explanation, resumeFrom)
+        }
+        val start = SystemClock.elapsedRealtime()
+        // The first emission comes once the engine is ready, the second with the first new sentence.
+        val emittedAt = mutableListOf<Long>()
+        val result = translations
             .onEach { partial ->
+                emittedAt += SystemClock.elapsedRealtime()
                 if (!partial.isComplete) {
                     _state.update { it.copy(translation = partial, translatedSource = it.sourceText) }
                 }
             }
             .last()
+        val ready = emittedAt.first()
+        Log.i(
+            TAG,
+            "translation engine=${if (s.useMlKitTranslation) "ML Kit" else s.localModelId} " +
+                "chars=${source.length} newSentences=${emittedAt.size - 1} prepareMs=${ready - start} " +
+                "firstSentenceMs=${(emittedAt.getOrNull(1) ?: ready) - ready} translateMs=${emittedAt.last() - ready}",
+        )
+        return result
     }
 
     /** Word tap. Fetches details once; a word that already has them makes no call. */
@@ -306,5 +358,9 @@ class SessionController @Inject constructor(
 
     private fun cancelAll() {
         ocrJob?.cancel(); translateJob?.cancel(); breakdownJob?.cancel(); wordJob?.cancel()
+    }
+
+    private companion object {
+        const val TAG = "SessionController"
     }
 }

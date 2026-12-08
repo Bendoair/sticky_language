@@ -33,6 +33,8 @@ data class AppSettings(
     val modelOverride: String = "",
     val llmProvider: LlmProvider = LlmProvider.CLOUD,
     val localModelId: String = ModelCatalog.DEFAULT_ID,
+    /** On-device only: ML Kit translates the sentences; the local LLM still does words and grammar. */
+    val useMlKitTranslation: Boolean = false,
     val anki: AnkiDefaults = AnkiDefaults(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** Shows the reading / romanization in the word pop-up. */
@@ -61,6 +63,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val model = stringPreferencesKey("llm_model")
         val llmProvider = stringPreferencesKey("llm_provider")
         val localModelId = stringPreferencesKey("local_model_id")
+        val useMlKitTranslation = booleanPreferencesKey("use_mlkit_translation")
         val ankiDeck = stringPreferencesKey("anki_deck")
         val ankiNoteType = stringPreferencesKey("anki_note_type")
         val ankiIncludeSentence = booleanPreferencesKey("anki_include_sentence")
@@ -80,6 +83,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
                 LlmProvider.entries.firstOrNull { it.name == name }
             } ?: LlmProvider.CLOUD,
             localModelId = p[Keys.localModelId]?.takeIf { it.isNotBlank() } ?: ModelCatalog.DEFAULT_ID,
+            useMlKitTranslation = p[Keys.useMlKitTranslation] ?: false,
             anki = AnkiDefaults(
                 deckName = p[Keys.ankiDeck]?.takeIf { it.isNotBlank() } ?: AnkiDefaults().deckName,
                 noteType = AnkiNoteType.byName(p[Keys.ankiNoteType]),
@@ -103,6 +107,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setModelOverride(value: String) = edit { it[Keys.model] = value.trim() }
     suspend fun setLlmProvider(provider: LlmProvider) = edit { it[Keys.llmProvider] = provider.name }
     suspend fun setLocalModelId(id: String) = edit { it[Keys.localModelId] = id }
+    suspend fun setUseMlKitTranslation(value: Boolean) = edit { it[Keys.useMlKitTranslation] = value }
     suspend fun setAnkiDeck(value: String) = edit { it[Keys.ankiDeck] = value.trim() }
     suspend fun setAnkiNoteType(type: AnkiNoteType) = edit { it[Keys.ankiNoteType] = type.name }
     suspend fun setAnkiIncludeSentence(value: Boolean) = edit { it[Keys.ankiIncludeSentence] = value }

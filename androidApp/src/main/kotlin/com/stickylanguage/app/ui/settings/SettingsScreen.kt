@@ -148,6 +148,18 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
 
                 LlmProvider.LOCAL -> {
                     Spacer(Modifier.height(12.dp))
+                    ToggleRow(
+                        title = "Translate with ML Kit",
+                        checked = s.useMlKitTranslation,
+                        onChange = viewModel::setUseMlKitTranslation,
+                    )
+                    Text(
+                        "Translates each sentence on its own, without context. Downloads about 30 MB per language on " +
+                            "first use. Word details and grammar still use the model selected below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.mid,
+                    )
+                    Spacer(Modifier.height(12.dp))
                     Text(
                         "Device RAM ~${ui.deviceRamMb} MB · ${ui.freeStorageLabel}. Models stay in app storage.",
                         style = MaterialTheme.typography.bodySmall,

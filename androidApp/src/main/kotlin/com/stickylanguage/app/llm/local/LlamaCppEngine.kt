@@ -109,18 +109,6 @@ class LlamaCppEngine @Inject constructor() {
         mutex.withLock { releaseLocked() }
     }
 
-    fun unloadBlocking() {
-        // Best-effort for onTrimMemory / process teardown.
-        try {
-            val current = loaded.getAndSet(null) ?: return
-            runCatching { current.session.close() }
-            runCatching { current.model.close() }
-            Log.i(TAG, "Unloaded model ${current.modelId}")
-        } catch (e: Exception) {
-            Log.w(TAG, "Unload failed", e)
-        }
-    }
-
     private fun releaseLocked() {
         val current = loaded.getAndSet(null) ?: return
         runCatching { current.session.close() }
