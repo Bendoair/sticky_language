@@ -1,6 +1,7 @@
 package com.stickylanguage.app.llm.local
 
 import com.stickylanguage.app.data.settings.SettingsRepository
+import com.stickylanguage.shared.llm.GrammarNotes
 import com.stickylanguage.shared.llm.LlmBackend
 import com.stickylanguage.shared.llm.LlmException
 import com.stickylanguage.shared.llm.LlmJson
@@ -9,8 +10,10 @@ import com.stickylanguage.shared.llm.LlmSchemas
 import com.stickylanguage.shared.llm.SentenceChunker
 import com.stickylanguage.shared.llm.WordDetailsBatch
 import com.stickylanguage.shared.llm.alignWordDetails
+import com.stickylanguage.shared.llm.parsePartialGrammarNote
 import com.stickylanguage.shared.llm.parsePartialWordDetails
 import com.stickylanguage.shared.model.BreakdownResult
+import com.stickylanguage.shared.model.GrammarQuery
 import com.stickylanguage.shared.model.Language
 import com.stickylanguage.shared.model.SentenceTranslation
 import com.stickylanguage.shared.model.TranslationResult
@@ -121,6 +124,22 @@ class LocalLlmBackend @Inject constructor(
         }
     }
 
+    /** One word per call, like [lookupWords]. */
+    override suspend fun explainGrammar(
+        queries: List<GrammarQuery>,
+        learned: Language,
+        explain: Language,
+    ): List<String> = withModel {
+        queries.map { query ->
+            complete(
+                system = LlmPrompts.grammarNoteSystem(learned, explain),
+                user = LlmPrompts.grammarNoteUser(listOf(query)),
+                schema = LlmSchemas.grammarNotes,
+                serializer = GrammarNotes.serializer(),
+            ).forQueries(1).single()
+        }
+    }
+
     /**
      * Looks up one word and emits its details as the fields finish generating. Every emission but the
      * last is partial; the last one is the checked, complete result. Throws if no usable details arrive.
@@ -132,24 +151,63 @@ class LocalLlmBackend @Inject constructor(
         includeReading: Boolean,
     ): Flow<WordDetails> = modelFlow {
         val single = listOf(query)
-        val schema = lookupSchema(includeReading)
-        val system = LlmPrompts.wordLookupSystem(learned, explain, includeExample = false, includeReading = includeReading) +
-            LlmPrompts.schemaFallbackSuffix(LlmSchemas.describe(schema))
-        val user = LlmPrompts.wordLookupUser(single, learned, explain)
+        streamComplete(
+            system = LlmPrompts.wordLookupSystem(learned, explain, includeExample = false, includeReading = includeReading),
+            user = LlmPrompts.wordLookupUser(single, learned, explain),
+            schema = lookupSchema(includeReading),
+            serializer = WordDetailsBatch.serializer(),
+            partial = ::parsePartialWordDetails,
+            toResult = { alignWordDetails(single, it.words).single() },
+        )
+    }
+
+    /**
+     * Writes the grammar note of one word and emits it as it is written, unfinished end included.
+     * The last emission is the complete, trimmed note.
+     */
+    fun explainGrammarProgressive(
+        query: GrammarQuery,
+        learned: Language,
+        explain: Language,
+    ): Flow<String> = modelFlow {
+        streamComplete(
+            system = LlmPrompts.grammarNoteSystem(learned, explain),
+            user = LlmPrompts.grammarNoteUser(listOf(query)),
+            schema = LlmSchemas.grammarNotes,
+            serializer = GrammarNotes.serializer(),
+            partial = ::parsePartialGrammarNote,
+            toResult = { it.forQueries(1).single() },
+        )
+    }
+
+    /**
+     * Streams one generation: emits [partial] of the output so far each time it changes, then [toResult]
+     * of the decoded response. Same retry rule as [complete]: only output that isn't valid JSON is
+     * generated again.
+     */
+    private suspend fun <T, R> FlowCollector<R>.streamComplete(
+        system: String,
+        user: String,
+        schema: JsonObject,
+        serializer: KSerializer<T>,
+        partial: (String) -> R?,
+        toResult: (T) -> R,
+    ) {
+        val systemWithSchema = system + LlmPrompts.schemaFallbackSuffix(LlmSchemas.describe(schema))
         var retries = 1
         _phase.value = LocalEnginePhase.Generating
         try {
             while (true) {
                 var text = ""
-                var lastPartial: WordDetails? = null
+                var lastPartial: R? = null
                 try {
-                    engine.completeStreaming(system = system, user = user, jsonSchema = schema.toString())
+                    engine.completeStreaming(system = systemWithSchema, user = user, jsonSchema = schema.toString())
                         .collect { soFar ->
                             text = soFar
-                            val partial = parsePartialWordDetails(soFar)
-                            if (partial != null && partial != lastPartial) {
-                                lastPartial = partial
-                                emit(partial)
+                            val current = partial(soFar)
+                            if (current != null && current != lastPartial) {
+                                lastPartial = current
+                                emit(current)
                             }
                         }
                 } catch (e: CancellationException) {
@@ -157,15 +215,14 @@ class LocalLlmBackend @Inject constructor(
                 } catch (e: Exception) {
                     throw LlmException.LocalNotReady("On-device generation failed: ${e.message}")
                 }
-                // Same retry rule as complete(): only output that isn't valid JSON is generated again.
                 val response = try {
-                    LlmJson.decode(WordDetailsBatch.serializer(), text)
+                    LlmJson.decode(serializer, text)
                 } catch (e: Exception) {
                     if (retries-- <= 0) throw LlmException.InvalidResponse("invalid JSON (${e.message?.take(120)})", e)
                     continue
                 }
-                emit(alignWordDetails(single, response.words).single())
-                return@modelFlow
+                emit(toResult(response))
+                return
             }
         } finally {
             _phase.value = LocalEnginePhase.Idle
@@ -214,6 +271,9 @@ class LocalLlmBackend @Inject constructor(
             _phase.value = LocalEnginePhase.LoadingModel
             try {
                 engine.ensureLoaded(spec.id, store.fileFor(spec))
+            } catch (e: CancellationException) {
+                _phase.value = LocalEnginePhase.Idle
+                throw e
             } catch (e: Exception) {
                 _phase.value = LocalEnginePhase.Idle
                 throw LlmException.LocalNotReady("Failed to load ${spec.displayName}: ${e.message}")
@@ -239,6 +299,8 @@ class LocalLlmBackend @Inject constructor(
                         user = user,
                         jsonSchema = schema.toString(),
                     )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     throw LlmException.LocalNotReady("On-device generation failed: ${e.message}")
                 }

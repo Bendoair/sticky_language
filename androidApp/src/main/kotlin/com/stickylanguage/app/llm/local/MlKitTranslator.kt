@@ -30,9 +30,8 @@ import kotlin.time.Duration.Companion.minutes
 @Singleton
 class MlKitTranslator @Inject constructor() {
 
-    private data class Client(val source: String, val target: String, val translator: Translator)
-
-    private var client: Client? = null
+    /** Open translators by language pair, least recently used first. */
+    private val clients = LinkedHashMap<Pair<String, String>, Translator>(MAX_CLIENTS, 0.75f, true)
 
     private val _downloading = MutableStateFlow(false)
     /** True while a language model is being downloaded, which happens once per language. */
@@ -41,6 +40,21 @@ class MlKitTranslator @Inject constructor() {
     /** Downloads the language models if they are missing. Throws [LlmException] on failure. */
     suspend fun prepare(learned: Language, explain: Language) {
         readyTranslator(learned, explain)
+    }
+
+    /** True if both language models are on the device, so translating needs no connection. */
+    suspend fun isReady(from: Language, to: Language): Boolean = try {
+        isDownloaded(mlKitCode(from)) && isDownloaded(mlKitCode(to))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
+
+    /** Translates short texts one by one. Check [isReady] first to be sure nothing is downloaded. */
+    suspend fun translateTexts(texts: List<String>, from: Language, to: Language): List<String> {
+        val translator = readyTranslator(from, to)
+        return texts.map { text -> mlKitCall("ML Kit translation failed") { translator.translate(text).await() } }
     }
 
     /** Emits and resumes like [LocalLlmBackend.translateProgressive]. */
@@ -81,18 +95,19 @@ class MlKitTranslator @Inject constructor() {
         return translator
     }
 
-    /** Keeps one translator open, so its models stay loaded between translations. */
+    /** Keeps translators open, so their models stay loaded between translations. */
     @Synchronized
     private fun translatorFor(source: String, target: String): Translator {
-        client?.let { current ->
-            if (current.source == source && current.target == target) return current.translator
-            current.translator.close()
+        clients[source to target]?.let { return it }
+        if (clients.size >= MAX_CLIENTS) {
+            val oldest = clients.keys.first()
+            clients.remove(oldest)?.close()
         }
         val options = TranslatorOptions.Builder()
             .setSourceLanguage(source)
             .setTargetLanguage(target)
             .build()
-        return Translation.getClient(options).also { client = Client(source, target, it) }
+        return Translation.getClient(options).also { clients[source to target] = it }
     }
 
     private suspend fun isDownloaded(code: String): Boolean =
@@ -113,6 +128,8 @@ class MlKitTranslator @Inject constructor() {
     }
 
     private companion object {
+        /** One for sentences and one for dictionary meanings. */
+        const val MAX_CLIENTS = 2
         val DOWNLOAD_TIMEOUT = 3.minutes
     }
 }

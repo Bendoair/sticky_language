@@ -37,6 +37,14 @@ data class WordQuery(
     val sentence: String,
 )
 
+/** A word whose meaning is already known from a dictionary and that only needs its grammar explained. */
+data class GrammarQuery(
+    val word: WordQuery,
+    val lemma: String,
+    /** Parts found by the dictionary or analyser, e.g. "noun + 에서 adverbial particle". May be empty. */
+    val analysis: String,
+)
+
 /** Word-card details, fetched only when a word is opened or exported. */
 @Serializable
 data class WordDetails(

@@ -1,5 +1,6 @@
 package com.stickylanguage.shared.llm
 
+import com.stickylanguage.shared.model.GrammarQuery
 import com.stickylanguage.shared.model.Language
 import com.stickylanguage.shared.model.WordQuery
 
@@ -7,7 +8,7 @@ import com.stickylanguage.shared.model.WordQuery
  * Versioned prompt templates. Keep all LLM wording here so the Android layer never builds prompts.
  */
 object LlmPrompts {
-    const val VERSION = 5
+    const val VERSION = 6
 
     private fun systemBase(learned: Language, explain: Language) = """
         You are Sticky Language, a precise language tutor.
@@ -64,6 +65,22 @@ object LlmPrompts {
         appendLine("Words:")
         words.forEachIndexed { i, word ->
             appendLine("${i + 1}. Word: <<<${word.surface}>>> Sentence: <<<${word.sentence}>>>")
+        }
+    }.trimEnd()
+
+    fun grammarNoteSystem(learned: Language, explain: Language): String = systemBase(learned, explain) + "\n" + """
+        Task: explain the grammar of each listed word as it is used in its sentence.
+        - "notes": one note per listed word, in the same order.
+        - Each note is one or two short sentences about the particle, ending, conjugation or case of the word in the following format: word stem + ending/conjugation/case then explain the postfix of the word if there is any.
+        - Don't translate the word or repeat its meaning. Use an empty string if there is nothing to explain.
+    """.trimIndent()
+
+    fun grammarNoteUser(queries: List<GrammarQuery>): String = buildString {
+        appendLine("Words:")
+        queries.forEachIndexed { i, query ->
+            append("${i + 1}. Word: <<<${query.word.surface}>>> Dictionary form: <<<${query.lemma}>>> ")
+            if (query.analysis.isNotBlank()) append("Parts: <<<${query.analysis}>>> ")
+            appendLine("Sentence: <<<${query.word.sentence}>>>")
         }
     }.trimEnd()
 

@@ -64,6 +64,10 @@ object LlmSchemas {
         "translation" to str("Natural, context-aware translation of the text."),
     )
 
+    val grammarNotes: JsonObject = obj(
+        "notes" to stringArray("One short grammar note per requested word, in the same order. Empty string if none."),
+    )
+
     private fun chunk(includeReading: Boolean): JsonObject {
         val props = listOfNotNull(
             "text" to str("Surface text of the chunk, exactly as in the sentence."),

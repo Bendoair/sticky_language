@@ -6,6 +6,7 @@ import com.stickylanguage.shared.llm.LlmBackend
 import com.stickylanguage.shared.llm.LlmProvider
 import com.stickylanguage.shared.llm.RemoteLlmBackend
 import com.stickylanguage.shared.model.BreakdownResult
+import com.stickylanguage.shared.model.GrammarQuery
 import com.stickylanguage.shared.model.Language
 import com.stickylanguage.shared.model.TranslationResult
 import com.stickylanguage.shared.model.WordDetails
@@ -45,4 +46,7 @@ class RoutingLlmBackend @Inject constructor(
         explain: Language,
         includeReading: Boolean,
     ): List<WordDetails> = active().lookupWords(queries, learned, explain, includeReading)
+
+    override suspend fun explainGrammar(queries: List<GrammarQuery>, learned: Language, explain: Language): List<String> =
+        active().explainGrammar(queries, learned, explain)
 }

@@ -251,6 +251,8 @@ fun ReaderScreen(
                         Text(
                             when {
                                 s.mlKitDownloading -> "Downloading ML Kit language model…"
+                                // With ML Kit, the on-device model only preloads for word lookups meanwhile.
+                                ui.settings.useMlKitTranslation -> "Translating…"
                                 s.localPhase == LocalEnginePhase.LoadingModel -> "Loading on-device model…"
                                 s.localPhase == LocalEnginePhase.Generating -> "Generating on-device…"
                                 else -> "Translating…"
@@ -289,8 +291,10 @@ fun ReaderScreen(
                 lookup = lookup,
                 onDismiss = viewModel::dismissSheet,
                 onAddToAnki = viewModel::openAnkiAdd,
-                loading = s.lookingUpWord == sheet.tokenIndex,
+                loading = s.lookingUpWord == sheet.tokenIndex && s.wordPreview?.fromDictionary != true,
                 error = s.wordLookupError,
+                grammarLoading = s.lookingUpWord == sheet.tokenIndex && s.wordPreview?.fromDictionary == true,
+                grammarError = s.wordGrammarError,
                 onRetry = { viewModel.retryWord(sheet.tokenIndex) },
                 showReading = ui.settings.showReading,
             )

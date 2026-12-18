@@ -94,6 +94,9 @@ fun WordSheet(
     error: String? = null,
     onRetry: (() -> Unit)? = null,
     showReading: Boolean = true,
+    /** The rest of the card is complete and only the grammar note is still being written. */
+    grammarLoading: Boolean = false,
+    grammarError: String? = null,
 ) {
     val c = MaterialTheme.sticky
     StickySheet(onDismiss = onDismiss) {
@@ -136,11 +139,22 @@ fun WordSheet(
             }
         }
 
-        if (lookup.grammar.isNotBlank()) {
+        if (lookup.grammar.isNotBlank() || grammarLoading || grammarError != null) {
             Spacer(Modifier.height(16.dp))
             SectionLabel("Grammar")
             Spacer(Modifier.height(4.dp))
-            Text(lookup.grammar, style = MaterialTheme.typography.bodyMedium)
+            when {
+                // Once a streamed note starts arriving, it is shown as it is written.
+                grammarLoading && lookup.grammar.isBlank() -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.ink)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Writing grammar note…", style = MaterialTheme.typography.bodyMedium)
+                }
+
+                grammarError != null -> ErrorBanner(grammarError, onRetry = onRetry)
+
+                else -> Text(lookup.grammar, style = MaterialTheme.typography.bodyMedium)
+            }
         }
 
         if (lookup.example.isNotBlank()) {

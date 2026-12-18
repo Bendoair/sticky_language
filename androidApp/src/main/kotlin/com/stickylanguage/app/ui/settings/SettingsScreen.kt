@@ -47,6 +47,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stickylanguage.app.BuildConfig
 import com.stickylanguage.app.data.settings.ThemeMode
+import com.stickylanguage.app.dictionary.DictionaryInstallState
+import com.stickylanguage.app.dictionary.DictionaryStatus
 import com.stickylanguage.app.llm.local.ModelDownloadState
 import com.stickylanguage.app.ui.components.DashedRule
 import com.stickylanguage.app.ui.components.SectionLabel
@@ -94,6 +96,30 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                     DashedRule()
                     SettingRow(title = "Explain in", value = s.explanation.displayName) { pickExplanation = true }
                 }
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            // ---- Offline dictionary ----
+            SectionLabel("Offline dictionary")
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Shows word meanings without internet access. The translation model below only writes the grammar " +
+                    "note, and looks up words the dictionary doesn't have.",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.mid,
+            )
+            Spacer(Modifier.height(10.dp))
+            ui.dictionary?.let { status ->
+                DictionaryCard(
+                    learned = s.learned,
+                    explanation = s.explanation,
+                    status = status,
+                    install = ui.dictionaryInstall,
+                    onInstall = viewModel::installDictionary,
+                    onCancel = viewModel::cancelDictionaryInstall,
+                    onDelete = viewModel::deleteDictionary,
+                )
             }
 
             Spacer(Modifier.height(24.dp))
@@ -270,6 +296,66 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             onDismiss = { pickExplanation = false },
         ) {
             viewModel.setExplanation(it); pickExplanation = false
+        }
+    }
+}
+
+@Composable
+private fun DictionaryCard(
+    learned: Language,
+    explanation: Language,
+    status: DictionaryStatus,
+    install: DictionaryInstallState,
+    onInstall: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val c = MaterialTheme.sticky
+    StickyCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
+        Column {
+            Text("${learned.englishName} → ${explanation.englishName}", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Wiktionary via Kaikki and wty, CC BY-SA 4.0" +
+                    if (learned == Language.KOREAN) ". Word analysis by Kiwi, Apache 2.0" else "",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.mid,
+            )
+            Spacer(Modifier.height(4.dp))
+            when {
+                install is DictionaryInstallState.Working -> {
+                    Spacer(Modifier.height(4.dp))
+                    if (install.percent != null) {
+                        LinearProgressIndicator(
+                            progress = { install.percent / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = c.ink,
+                            trackColor = c.fill,
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = c.ink, trackColor = c.fill)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(install.step, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        StickyTextButton("Cancel", onClick = onCancel)
+                    }
+                }
+
+                status.isComplete -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ready offline", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    StickyTextButton("Delete", onClick = onDelete)
+                }
+
+                else -> {
+                    if (install is DictionaryInstallState.Failed) {
+                        Text(install.message, style = MaterialTheme.typography.labelMedium, color = c.danger)
+                    }
+                    val size = listOfNotNull(
+                        status.downloadBytes.takeIf { it > 0 }?.let { "${(it + 999_999) / 1_000_000} MB" },
+                        "ML Kit translation".takeIf { status.needsMeaningTranslation },
+                    ).joinToString(" + ")
+                    StickyTextButton("Download $size", onClick = onInstall)
+                }
+            }
         }
     }
 }

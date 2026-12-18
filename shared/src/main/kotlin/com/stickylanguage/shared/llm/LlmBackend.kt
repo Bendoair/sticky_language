@@ -1,6 +1,7 @@
 package com.stickylanguage.shared.llm
 
 import com.stickylanguage.shared.model.BreakdownResult
+import com.stickylanguage.shared.model.GrammarQuery
 import com.stickylanguage.shared.model.Language
 import com.stickylanguage.shared.model.TranslationResult
 import com.stickylanguage.shared.model.WordDetails
@@ -24,6 +25,12 @@ interface LlmBackend {
         explain: Language,
         includeReading: Boolean,
     ): List<WordDetails>
+
+    /**
+     * Writes only the grammar note of words whose meaning came from a dictionary. Returns exactly one
+     * note per query, in query order, or throws [LlmException]. A note may be empty.
+     */
+    suspend fun explainGrammar(queries: List<GrammarQuery>, learned: Language, explain: Language): List<String>
 }
 
 enum class LlmProvider(val label: String) {

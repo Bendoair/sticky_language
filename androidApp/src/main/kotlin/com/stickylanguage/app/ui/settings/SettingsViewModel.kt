@@ -6,6 +6,9 @@ import com.stickylanguage.app.anki.AnkiDroidApi
 import com.stickylanguage.app.data.settings.AppSettings
 import com.stickylanguage.app.data.settings.SettingsRepository
 import com.stickylanguage.app.data.settings.ThemeMode
+import com.stickylanguage.app.dictionary.DictionaryInstallState
+import com.stickylanguage.app.dictionary.DictionaryInstaller
+import com.stickylanguage.app.dictionary.DictionaryStatus
 import com.stickylanguage.app.llm.local.LocalLlmBackend
 import com.stickylanguage.app.llm.local.ModelCatalog
 import com.stickylanguage.app.llm.local.ModelDownloadState
@@ -17,9 +20,11 @@ import com.stickylanguage.shared.anki.ExportTarget
 import com.stickylanguage.shared.llm.LlmProvider
 import com.stickylanguage.shared.model.Language
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -41,6 +46,9 @@ data class SettingsUiState(
     val download: ModelDownloadState = ModelDownloadState.Idle,
     val deviceRamMb: Int = 0,
     val freeStorageLabel: String = "",
+    /** Null until it has been checked. */
+    val dictionary: DictionaryStatus? = null,
+    val dictionaryInstall: DictionaryInstallState = DictionaryInstallState.Idle,
 )
 
 @HiltViewModel
@@ -50,9 +58,21 @@ class SettingsViewModel @Inject constructor(
     private val store: ModelStore,
     private val downloader: ModelDownloader,
     private val localBackend: LocalLlmBackend,
+    private val dictionaryInstaller: DictionaryInstaller,
 ) : ViewModel() {
 
-    val ui: StateFlow<SettingsUiState> = combine(repo.settings, downloader.state) { settings, download ->
+    /** Starts with null, so the rest of the screen doesn't wait for the check. */
+    private val dictionaryStatus: Flow<DictionaryStatus?> =
+        combine<AppSettings, Int, DictionaryStatus?>(repo.settings, dictionaryInstaller.changes) { settings, _ ->
+            dictionaryInstaller.status(settings.learned, settings.explanation)
+        }.onStart { emit(null) }
+
+    val ui: StateFlow<SettingsUiState> = combine(
+        repo.settings,
+        downloader.state,
+        dictionaryStatus,
+        dictionaryInstaller.state,
+    ) { settings, download, dictionary, dictionaryInstall ->
         val selectedLanguages = listOf(settings.learned, settings.explanation).distinct()
         SettingsUiState(
             settings = settings,
@@ -69,6 +89,8 @@ class SettingsViewModel @Inject constructor(
             download = download,
             deviceRamMb = store.deviceRamMb(),
             freeStorageLabel = formatBytes(store.freeBytes()),
+            dictionary = dictionary,
+            dictionaryInstall = dictionaryInstall,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
@@ -116,6 +138,18 @@ class SettingsViewModel @Inject constructor(
         if (previous != id && repo.current().llmProvider == LlmProvider.LOCAL) {
             localBackend.unload()
         }
+    }
+
+    fun installDictionary() = launch {
+        val s = repo.current()
+        dictionaryInstaller.install(s.learned, s.explanation)
+    }
+
+    fun cancelDictionaryInstall() = dictionaryInstaller.cancel()
+
+    fun deleteDictionary() = launch {
+        val s = repo.current()
+        dictionaryInstaller.delete(s.learned, s.explanation)
     }
 
     fun downloadModel(spec: ModelSpec) = downloader.download(spec)

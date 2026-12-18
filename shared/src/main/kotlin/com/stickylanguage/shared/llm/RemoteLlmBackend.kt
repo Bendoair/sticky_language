@@ -1,6 +1,7 @@
 package com.stickylanguage.shared.llm
 
 import com.stickylanguage.shared.model.BreakdownResult
+import com.stickylanguage.shared.model.GrammarQuery
 import com.stickylanguage.shared.model.Language
 import com.stickylanguage.shared.model.SentenceTranslation
 import com.stickylanguage.shared.model.TranslationResult
@@ -84,6 +85,18 @@ class RemoteLlmBackend(
                 maxTokens = (batch.size * 250 + 1024).coerceIn(MIN_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS),
             )
             alignWordDetails(batch, response.words)
+        }
+
+    override suspend fun explainGrammar(queries: List<GrammarQuery>, learned: Language, explain: Language): List<String> =
+        queries.chunked(LOOKUP_BATCH_SIZE).flatMap { batch ->
+            complete(
+                schemaName = "sticky_grammar_notes",
+                schema = LlmSchemas.grammarNotes,
+                system = LlmPrompts.grammarNoteSystem(learned, explain),
+                user = LlmPrompts.grammarNoteUser(batch),
+                serializer = GrammarNotes.serializer(),
+                maxTokens = (batch.size * 120 + 1024).coerceIn(MIN_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS),
+            ).forQueries(batch.size)
         }
 
     private suspend fun <T> complete(

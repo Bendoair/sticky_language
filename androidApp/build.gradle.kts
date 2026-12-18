@@ -107,6 +107,8 @@ dependencies {
     // Vendored llama.cpp Kotlin binding (ThalzeronLabs/llama-kotlin v0.2.2).
     // AAR metadata patched to minCompileSdk=35 so AGP 8.9 can consume it.
     implementation(files("libs/llama-kotlin-0.2.2.aar"))
+    // Kiwi, the Korean morphological analyser (bab2min/Kiwi v0.25.0, Apache 2.0). It isn't on Maven.
+    implementation(files("libs/kiwi-android-v0.25.0.aar"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.kotlinx.serialization.json)

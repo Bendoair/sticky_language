@@ -47,7 +47,7 @@ data class ReaderUi(
     fun wordLookup(tokenIndex: Int): WordLookup? {
         val translation = session.translation ?: return null
         val stored = translation.tokens.getOrNull(tokenIndex) ?: return null
-        // While an on-device lookup streams in, show the fields that have arrived so far.
+        // While a lookup is running, show the fields that have arrived so far.
         val preview = session.wordPreview
             ?.takeIf { it.tokenIndex == tokenIndex && it.translatedSource == session.translatedSource && !stored.hasDetails }
         val token = preview?.let { stored.withDetails(it.details) } ?: stored
@@ -179,7 +179,7 @@ class ReaderViewModel @Inject constructor(
         if (indices.isEmpty() || st.exporting) return
         viewModelScope.launch {
             local.update { it.copy(exporting = true) }
-            try {
+            val grammarComplete = try {
                 session.fetchMissingWordDetails(indices)
             } catch (e: CancellationException) {
                 throw e
@@ -195,7 +195,10 @@ class ReaderViewModel @Inject constructor(
             val notes = indices.mapNotNull { i -> current.wordLookup(i)?.toExportNote(current.settings.showReading) }
             exportRepo.addAll(notes)
             local.update { it.copy(selected = emptySet(), multiSelect = false) }
-            _messages.send("${notes.size} words added to export")
+            _messages.send(
+                "${notes.size} words added to export" +
+                    if (grammarComplete) "" else ". Some grammar notes couldn't be loaded.",
+            )
         }
     }
 
