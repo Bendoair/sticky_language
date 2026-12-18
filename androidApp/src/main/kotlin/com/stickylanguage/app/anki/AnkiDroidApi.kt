@@ -64,7 +64,8 @@ class AnkiDroidApi @Inject constructor(@ApplicationContext private val context: 
             if (uri == null) { failed++; continue }
             // Move the generated cards into the requested deck.
             val cardsUri = Uri.withAppendedPath(uri, "cards")
-            cr.query(cardsUri, arrayOf("card_ord"), null, null, null)?.use { c ->
+            // FlashCardsContract.Card.CARD_ORD is "ord".
+            cr.query(cardsUri, arrayOf("ord"), null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val ord = c.getString(0)
                     val cardUri = Uri.withAppendedPath(cardsUri, ord)
