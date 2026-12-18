@@ -260,12 +260,12 @@ class LocalLlmBackend @Inject constructor(
         val unsupported = listOf(s.learned, s.explanation).distinct().filterNot(spec::supports)
         if (unsupported.isNotEmpty()) {
             throw LlmException.LocalNotReady(
-                "${spec.displayName} doesn't support ${unsupported.joinToString(" or ") { it.englishName }}. " +
+                "The ${spec.label} model doesn't support ${unsupported.joinToString(" or ") { it.englishName }}. " +
                     "Pick another language or model in Settings.",
             )
         }
         if (!store.isReady(spec)) {
-            throw LlmException.LocalNotReady("Download ${spec.displayName} in Settings before using on-device mode.")
+            throw LlmException.LocalNotReady("Download the ${spec.label} model in Settings before using on-device mode.")
         }
         if (engine.loadedModelId != spec.id) {
             _phase.value = LocalEnginePhase.LoadingModel
@@ -276,7 +276,7 @@ class LocalLlmBackend @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _phase.value = LocalEnginePhase.Idle
-                throw LlmException.LocalNotReady("Failed to load ${spec.displayName}: ${e.message}")
+                throw LlmException.LocalNotReady("Failed to load the ${spec.label} model: ${e.message}")
             }
         }
     }

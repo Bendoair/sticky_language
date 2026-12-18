@@ -82,7 +82,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             llmProvider = p[Keys.llmProvider]?.let { name ->
                 LlmProvider.entries.firstOrNull { it.name == name }
             } ?: LlmProvider.CLOUD,
-            localModelId = p[Keys.localModelId]?.takeIf { it.isNotBlank() } ?: ModelCatalog.DEFAULT_ID,
+            // A model removed from the catalog falls back to the default.
+            localModelId = p[Keys.localModelId]?.takeIf { ModelCatalog.byId(it) != null } ?: ModelCatalog.DEFAULT_ID,
             useMlKitTranslation = p[Keys.useMlKitTranslation] ?: false,
             anki = AnkiDefaults(
                 deckName = p[Keys.ankiDeck]?.takeIf { it.isNotBlank() } ?: AnkiDefaults().deckName,

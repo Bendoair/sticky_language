@@ -102,13 +102,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
 
             // ---- Offline dictionary ----
             SectionLabel("Offline dictionary")
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Shows word meanings without internet access. The translation model below only writes the grammar " +
-                    "note, and looks up words the dictionary doesn't have.",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.mid,
-            )
             Spacer(Modifier.height(10.dp))
             ui.dictionary?.let { status ->
                 DictionaryCard(
@@ -179,19 +172,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                         checked = s.useMlKitTranslation,
                         onChange = viewModel::setUseMlKitTranslation,
                     )
-                    Text(
-                        "Translates each sentence on its own, without context. Downloads about 30 MB per language on " +
-                            "first use. Word details and grammar still use the model selected below.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.mid,
-                    )
                     Spacer(Modifier.height(12.dp))
-                    Text(
-                        "Device RAM ~${ui.deviceRamMb} MB · ${ui.freeStorageLabel}. Models stay in app storage.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = c.mid,
-                    )
-                    Spacer(Modifier.height(10.dp))
                     ui.localModels.forEach { row ->
                         LocalModelCard(
                             row = row,
@@ -269,13 +250,25 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             )
             Spacer(Modifier.height(10.dp))
             ToggleRow(title = "Show pronunciation", checked = s.showReading, onChange = viewModel::setShowReading)
+
+            Spacer(Modifier.height(24.dp))
+
+            // ---- About ----
+            SectionLabel("About & licences")
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Offline dictionaries: Wiktionary via Kaikki and wty, CC BY-SA 4.0.\n" +
+                    "Korean word analysis: Kiwi, Apache 2.0.",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.mid,
+            )
             Spacer(Modifier.height(32.dp))
         }
     }
 
     val limit = ui.languageLimit
     val isSupported: (Language) -> Boolean = { lang -> limit?.supports(lang) ?: true }
-    val unsupportedNote = limit?.let { "Not supported by ${it.displayName}" }
+    val unsupportedNote = limit?.let { "Not supported by the ${it.label} model" }
     if (pickLearned) {
         LanguagePicker(
             title = "I'm learning",
@@ -314,12 +307,6 @@ private fun DictionaryCard(
     StickyCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
         Column {
             Text("${learned.englishName} → ${explanation.englishName}", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Wiktionary via Kaikki and wty, CC BY-SA 4.0" +
-                    if (learned == Language.KOREAN) ". Word analysis by Kiwi, Apache 2.0" else "",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.mid,
-            )
             Spacer(Modifier.height(4.dp))
             when {
                 install is DictionaryInstallState.Working -> {
@@ -341,7 +328,7 @@ private fun DictionaryCard(
                 }
 
                 status.isComplete -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ready offline", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    Text("Available · ready", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                     StickyTextButton("Delete", onClick = onDelete)
                 }
 
@@ -353,7 +340,10 @@ private fun DictionaryCard(
                         status.downloadBytes.takeIf { it > 0 }?.let { "${(it + 999_999) / 1_000_000} MB" },
                         "ML Kit translation".takeIf { status.needsMeaningTranslation },
                     ).joinToString(" + ")
-                    StickyTextButton("Download $size", onClick = onInstall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Available · not downloaded", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        StickyTextButton("Download $size", onClick = onInstall)
+                    }
                 }
             }
         }
@@ -395,9 +385,9 @@ private fun LocalModelCard(
                     colors = stickyRadioColors(),
                 )
                 Column(Modifier.weight(1f)) {
-                    Text(spec.displayName, style = MaterialTheme.typography.titleSmall)
+                    Text(spec.label, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "${spec.sizeLabel} · ${spec.quant}" + if (!row.ramOk) " · needs ~${spec.minRamMb / 1024} GB RAM" else "",
+                        "${spec.sizeLabel} · needs ${spec.minRamMb / 1024} GB RAM",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (row.ramOk) c.mid else c.danger,
                     )

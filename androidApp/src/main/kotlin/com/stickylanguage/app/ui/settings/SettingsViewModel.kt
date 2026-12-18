@@ -44,8 +44,6 @@ data class SettingsUiState(
     val languageLimit: ModelSpec? = null,
     val localModels: List<LocalModelRow> = emptyList(),
     val download: ModelDownloadState = ModelDownloadState.Idle,
-    val deviceRamMb: Int = 0,
-    val freeStorageLabel: String = "",
     /** Null until it has been checked. */
     val dictionary: DictionaryStatus? = null,
     val dictionaryInstall: DictionaryInstallState = DictionaryInstallState.Idle,
@@ -87,8 +85,6 @@ class SettingsViewModel @Inject constructor(
                 )
             },
             download = download,
-            deviceRamMb = store.deviceRamMb(),
-            freeStorageLabel = formatBytes(store.freeBytes()),
             dictionary = dictionary,
             dictionaryInstall = dictionaryInstall,
         )
@@ -167,11 +163,5 @@ class SettingsViewModel @Inject constructor(
 
     private fun launch(block: suspend () -> Unit) {
         viewModelScope.launch { block() }
-    }
-
-    private fun formatBytes(bytes: Long): String {
-        if (bytes <= 0L) return "—"
-        val gb = bytes / (1024.0 * 1024.0 * 1024.0)
-        return if (gb >= 1.0) String.format("%.1f GB free", gb) else String.format("%.0f MB free", bytes / (1024.0 * 1024.0))
     }
 }
