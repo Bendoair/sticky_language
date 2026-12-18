@@ -25,7 +25,6 @@ data class WordLookup(
         word = lemma.ifBlank { surface },
         reading = if (includeReading) reading else "",
         meaning = meanings.joinToString("; ").ifBlank { surface },
-        grammar = listOf(pos, grammar).filter { it.isNotBlank() }.joinToString(" — "),
         sentence = sentence,
         sentenceTranslation = sentenceTranslation,
         languageCode = languageCode,

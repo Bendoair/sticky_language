@@ -53,7 +53,6 @@ fun AnkiNoteSheet(
     var word by remember(draft) { mutableStateOf(draft.word) }
     var reading by remember(draft) { mutableStateOf(draft.reading) }
     var meaning by remember(draft) { mutableStateOf(draft.meaning) }
-    var grammar by remember(draft) { mutableStateOf(draft.grammar) }
     var sentence by remember(draft) { mutableStateOf(draft.sentence) }
     var deck by remember(draft) { mutableStateOf(draft.deck(defaults)) }
     var noteType by remember(draft) { mutableStateOf(draft.noteType(defaults)) }
@@ -73,7 +72,6 @@ fun AnkiNoteSheet(
                 OutlinedTextField(value = reading, onValueChange = { reading = it }, label = { Text("Reading") }, singleLine = true, colors = fieldColors, shape = fieldShape, modifier = Modifier.fillMaxWidth())
             }
             OutlinedTextField(value = meaning, onValueChange = { meaning = it }, label = { Text("Meaning") }, colors = fieldColors, shape = fieldShape, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = grammar, onValueChange = { grammar = it }, label = { Text("Grammar note") }, colors = fieldColors, shape = fieldShape, modifier = Modifier.fillMaxWidth())
 
             SectionLabel("Anki settings")
             OutlinedTextField(value = deck, onValueChange = { deck = it }, label = { Text("Deck") }, singleLine = true, colors = fieldColors, shape = fieldShape, modifier = Modifier.fillMaxWidth())
@@ -101,12 +99,7 @@ fun AnkiNoteSheet(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text("Include source sentence", style = MaterialTheme.typography.bodyLarge)
-                    if (sentence.isNotBlank()) {
-                        Text(sentence, style = MaterialTheme.typography.bodySmall, color = c.mid, maxLines = 2)
-                    }
-                }
+                Text("Include source sentence", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Switch(checked = includeSentence, onCheckedChange = { includeSentence = it }, colors = stickySwitchColors())
             }
             if (includeSentence) {
@@ -123,7 +116,6 @@ fun AnkiNoteSheet(
                             word = word.trim(),
                             reading = if (showReading) reading.trim() else "",
                             meaning = meaning.trim(),
-                            grammar = grammar.trim(),
                             sentence = sentence.trim(),
                             deckOverride = deck.trim().takeIf { it.isNotBlank() && it != defaults.deckName },
                             noteTypeOverride = noteType.takeIf { it != defaults.noteType },

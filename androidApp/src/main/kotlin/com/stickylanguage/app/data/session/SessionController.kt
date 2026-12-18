@@ -378,17 +378,18 @@ class SessionController @Inject constructor(
     }
 
     /**
-     * Stores details on the tokens at [indices], skipping those already loaded. Meanings come from the
-     * dictionary where possible. Throws if a word that isn't in it can't be looked up. Returns false if
-     * only the grammar notes of dictionary words are missing.
+     * Gets details for the tokens at [indices] that have none yet. Words that aren't in the dictionary
+     * are looked up with the LLM and stored on their tokens; throws if that fails. Dictionary words are
+     * returned by token index without a grammar note and are not stored, so opening one later still
+     * writes its note.
      */
-    suspend fun fetchMissingWordDetails(indices: Collection<Int>): Boolean {
+    suspend fun fetchMissingWordDetails(indices: Collection<Int>): Map<Int, WordDetails> {
         val start = _state.value
-        val translation = start.translation ?: return true
+        val translation = start.translation ?: return emptyMap()
         val queries = indices
             .filter { translation.tokens.getOrNull(it)?.hasDetails == false }
             .associateWith { wordQuery(translation, translation.tokens[it]) }
-        if (queries.isEmpty()) return true
+        if (queries.isEmpty()) return emptyMap()
         val s = settings.current()
 
         val known = mutableMapOf<Int, WordDetails>()
@@ -400,24 +401,7 @@ class SessionController @Inject constructor(
             val details = llm.lookupWords(unknown.values.toList(), s.learned, s.explanation, includeReading = s.showReading)
             storeWordDetails(start, unknown.keys.zip(details).toMap())
         }
-        if (known.isEmpty()) return true
-
-        val notes = try {
-            val grammarQueries = known.map { (index, details) -> details.toGrammarQuery(queries.getValue(index)) }
-            llm.explainGrammar(grammarQueries, s.learned, s.explanation)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Grammar notes failed", e)
-            null
-        }
-        storeWordDetails(
-            start,
-            known.entries.withIndex().associate { (i, word) ->
-                word.key to if (notes == null) word.value else word.value.copy(grammar = notes[i])
-            },
-        )
-        return notes != null
+        return known
     }
 
     /** Puts [details] (by token index) on the tokens, if the translation is still the one [start] had. */

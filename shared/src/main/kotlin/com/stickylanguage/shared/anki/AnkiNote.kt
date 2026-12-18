@@ -49,7 +49,6 @@ data class ExportNote(
     val word: String,
     val reading: String = "",
     val meaning: String,
-    val grammar: String = "",
     val sentence: String = "",
     val sentenceTranslation: String = "",
     val languageCode: String = "",
@@ -67,7 +66,6 @@ data class ExportNote(
             word = token.lemma.ifBlank { token.surface },
             reading = token.reading,
             meaning = token.meanings.joinToString("; ").ifBlank { token.surface },
-            grammar = listOf(token.pos, token.grammar).filter { it.isNotBlank() }.joinToString(" — "),
             sentence = sentence,
             sentenceTranslation = sentenceTranslation,
             languageCode = languageCode,
@@ -77,7 +75,6 @@ data class ExportNote(
             word = chunk.lemma.ifBlank { chunk.text },
             reading = chunk.reading,
             meaning = chunk.meaning.ifBlank { chunk.morph }.ifBlank { chunk.text },
-            grammar = listOf(chunk.role, chunk.morph, chunk.explanation).filter { it.isNotBlank() }.joinToString(" — "),
             sentence = sentence,
             sentenceTranslation = sentenceTranslation,
             languageCode = languageCode,
@@ -99,7 +96,6 @@ object AnkiFieldMapper {
                 val back = buildString {
                     if (note.reading.isNotBlank()) append("<i>").append(note.reading.escape()).append("</i><br>")
                     append(note.meaning.escape())
-                    if (note.grammar.isNotBlank()) append("<br><small>").append(note.grammar.escape()).append("</small>")
                     if (sentence.isNotBlank()) {
                         append("<hr>").append(sentence)
                         if (sentenceTr.isNotBlank()) append("<br><small>").append(sentenceTr.escape()).append("</small>")
@@ -115,7 +111,8 @@ object AnkiFieldMapper {
                 if (sentence.isBlank()) "" else {
                     sentence + if (sentenceTr.isNotBlank()) "<br><small>${sentenceTr.escape()}</small>" else ""
                 },
-                note.grammar.escape(),
+                // Cards carry no grammar. The field stays so the note type matches decks already imported.
+                "",
             )
         }
     }

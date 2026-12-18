@@ -10,6 +10,7 @@ import com.stickylanguage.app.data.settings.SettingsRepository
 import com.stickylanguage.app.ui.anki.WordLookup
 import com.stickylanguage.shared.anki.ExportNote
 import com.stickylanguage.shared.model.Token
+import com.stickylanguage.shared.model.WordDetails
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -44,13 +45,15 @@ data class ReaderUi(
     val sheet: ReaderSheet? = null,
     val exporting: Boolean = false,
 ) {
-    fun wordLookup(tokenIndex: Int): WordLookup? {
+    /** [details] are used if the token has none stored, e.g. dictionary details fetched for an export. */
+    fun wordLookup(tokenIndex: Int, details: WordDetails? = null): WordLookup? {
         val translation = session.translation ?: return null
         val stored = translation.tokens.getOrNull(tokenIndex) ?: return null
         // While a lookup is running, show the fields that have arrived so far.
         val preview = session.wordPreview
             ?.takeIf { it.tokenIndex == tokenIndex && it.translatedSource == session.translatedSource && !stored.hasDetails }
-        val token = preview?.let { stored.withDetails(it.details) } ?: stored
+        val extra = details?.takeIf { !stored.hasDetails } ?: preview?.details
+        val token = extra?.let(stored::withDetails) ?: stored
         return WordLookup.fromToken(token, translation, settings.learned.code)
     }
 }
@@ -179,7 +182,7 @@ class ReaderViewModel @Inject constructor(
         if (indices.isEmpty() || st.exporting) return
         viewModelScope.launch {
             local.update { it.copy(exporting = true) }
-            val grammarComplete = try {
+            val dictionaryDetails = try {
                 session.fetchMissingWordDetails(indices)
             } catch (e: CancellationException) {
                 throw e
@@ -192,13 +195,12 @@ class ReaderViewModel @Inject constructor(
             // The text may have been re-translated during the fetch, which invalidates the indices.
             val current = ui.value
             if (current.session.translatedSource != st.session.translatedSource) return@launch
-            val notes = indices.mapNotNull { i -> current.wordLookup(i)?.toExportNote(current.settings.showReading) }
+            val notes = indices.mapNotNull { i ->
+                current.wordLookup(i, dictionaryDetails[i])?.toExportNote(current.settings.showReading)
+            }
             exportRepo.addAll(notes)
             local.update { it.copy(selected = emptySet(), multiSelect = false) }
-            _messages.send(
-                "${notes.size} words added to export" +
-                    if (grammarComplete) "" else ". Some grammar notes couldn't be loaded.",
-            )
+            _messages.send("${notes.size} words added to export")
         }
     }
 
