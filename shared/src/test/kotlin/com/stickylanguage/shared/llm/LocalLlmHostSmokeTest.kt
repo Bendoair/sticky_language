@@ -1,7 +1,7 @@
 package com.stickylanguage.shared.llm
 
-import com.stickylanguage.shared.model.BreakdownResult
 import com.stickylanguage.shared.model.Language
+import com.stickylanguage.shared.model.LocalSentenceBreakdown
 import com.stickylanguage.shared.model.SentenceTranslation
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -68,19 +68,18 @@ class LocalLlmHostSmokeTest {
         val source = "저는 학생입니다."
         val learned = Language.KOREAN
         val explain = Language.ENGLISH
-        val system = LlmPrompts.breakdownSystem(learned, explain) +
-            LlmPrompts.schemaFallbackSuffix(LlmSchemas.describe(LlmSchemas.breakdown(includeReading = true)))
-        val user = LlmPrompts.breakdownUser(source, learned, explain)
+        val system = LlmPrompts.localBreakdownSystem(learned, explain, includeTranslation = true)
+        val user = LlmPrompts.localBreakdownUser(source, previous = null, next = null, learned, explain)
 
         val raw = runCompletion(
             system = system,
             user = user,
-            schema = LlmSchemas.breakdown(includeReading = true).toString(),
+            schema = LlmSchemas.localSentenceBreakdown(includeTranslation = true).toString(),
             nPredict = 2048,
             label = "breakdown",
         )
-        val result = try {
-            LlmJson.decode(BreakdownResult.serializer(), raw)
+        val generated = try {
+            LlmJson.decode(LocalSentenceBreakdown.serializer(), raw)
         } catch (e: Exception) {
             dumpFailure("breakdown", raw)
             throw AssertionError(
@@ -90,12 +89,11 @@ class LocalLlmHostSmokeTest {
                 e,
             )
         }
+        val result = generated.toSentenceBreakdown(source)
 
-        assertTrue("no sentences: $raw", result.sentences.isNotEmpty())
-        assertTrue("first sentence has no chunks: $raw", result.sentences.first().chunks.isNotEmpty())
+        assertTrue("sentence has no subject or verb: $raw", result.subject.isNotBlank() || result.verb.isNotBlank())
         println(
-            "breakdown OK [${model().name}] → ${result.sentences.size} sentence(s), " +
-                "first has ${result.sentences.first().chunks.size} chunks",
+            "breakdown OK [${model().name}] → subject=${result.subject} verb=${result.verb}",
         )
     }
 

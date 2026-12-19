@@ -12,7 +12,7 @@ import com.stickylanguage.shared.model.WordQuery
  */
 interface LlmBackend {
     suspend fun translate(source: String, learned: Language, explain: Language): TranslationResult
-    /** With [includeReading] false the chunk readings aren't generated and stay empty. */
+    /** [includeReading] is ignored: breakdown no longer generates readings. */
     suspend fun breakdown(source: String, learned: Language, explain: Language, includeReading: Boolean): BreakdownResult
 
     /**

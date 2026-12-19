@@ -130,7 +130,7 @@ fun ExportScreen(viewModel: ExportViewModel = hiltViewModel()) {
                         Text("Nothing queued yet", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Tap a word in the Reader or Grammar breakdown and choose “Add to Anki”.",
+                            "Tap a word in the Reader and choose “Add to Anki”.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = c.mid,
                         )

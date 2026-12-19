@@ -13,6 +13,7 @@ import com.stickylanguage.app.ocr.OcrService
 import com.stickylanguage.shared.llm.LlmBackend
 import com.stickylanguage.shared.llm.LlmException
 import com.stickylanguage.shared.llm.LlmProvider
+import com.stickylanguage.shared.llm.SentenceChunker
 import com.stickylanguage.shared.llm.WordSegmenter
 import com.stickylanguage.shared.model.BreakdownResult
 import com.stickylanguage.shared.model.GrammarQuery
@@ -418,18 +419,30 @@ class SessionController @Inject constructor(
         }
     }
 
-    /** Explicit Grammar Breakdown button. Reuses a fresh breakdown for the same source. */
+    /** Explicit Grammar Breakdown button. Reuses a complete breakdown for the same source. */
     fun requestBreakdown(force: Boolean = false) {
         val st = _state.value
         val source = st.sourceText.trim()
         if (source.isBlank() || st.breakingDown) return
-        if (!force && st.breakdown != null && st.breakdownSource == st.sourceText) return
+        val existing = st.breakdown?.takeIf { st.breakdownSource == st.sourceText }
+        if (!force && existing != null && SentenceChunker.breakdownCovers(existing, source)) return
+        val resumeFrom = existing?.takeIf { !force && !SentenceChunker.breakdownCovers(it, source) }
         breakdownJob?.cancel()
-        _state.update { it.copy(breakingDown = true, breakdownError = null) }
+        _state.update {
+            it.copy(
+                breakingDown = true,
+                breakdownError = null,
+                breakdown = if (force) null else it.breakdown,
+                breakdownSource = if (force) null else it.breakdownSource,
+            )
+        }
         breakdownJob = scope.launch {
             val s = settings.current()
             try {
-                val result = llm.breakdown(source, s.learned, s.explanation, includeReading = s.showReading)
+                val result = when (s.llmProvider) {
+                    LlmProvider.LOCAL -> breakdownOnDevice(source, s, resumeFrom)
+                    LlmProvider.CLOUD -> llm.breakdown(source, s.learned, s.explanation, includeReading = s.showReading)
+                }
                 _state.update { it.copy(breakdown = result, breakdownSource = it.sourceText, breakingDown = false) }
             } catch (e: CancellationException) {
                 throw e
@@ -439,6 +452,24 @@ class SessionController @Inject constructor(
                 _state.update { it.copy(breakingDown = false, breakdownError = e.message ?: "Breakdown failed") }
             }
         }
+    }
+
+    /** On-device breakdown is slow, so each finished sentence is stored as soon as it arrives. */
+    private suspend fun breakdownOnDevice(
+        source: String,
+        s: AppSettings,
+        resumeFrom: BreakdownResult?,
+    ): BreakdownResult {
+        val start = _state.value
+        val translation = start.translation?.takeIf {
+            !start.translationIsStale && start.translatedSource == start.sourceText && it.isComplete
+        }
+        return local.breakdownProgressive(
+            source, s.learned, s.explanation, includeReading = s.showReading,
+            resumeFrom = resumeFrom, translation = translation,
+        ).onEach { partial ->
+            _state.update { it.copy(breakdown = partial, breakdownSource = it.sourceText) }
+        }.last()
     }
 
     fun clearErrors() {

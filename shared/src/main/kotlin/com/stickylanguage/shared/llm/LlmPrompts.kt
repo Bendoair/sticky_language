@@ -8,7 +8,7 @@ import com.stickylanguage.shared.model.WordQuery
  * Versioned prompt templates. Keep all LLM wording here so the Android layer never builds prompts.
  */
 object LlmPrompts {
-    const val VERSION = 6
+    const val VERSION = 11
 
     private fun systemBase(learned: Language, explain: Language) = """
         You are Sticky Language, a precise language tutor.
@@ -94,15 +94,72 @@ object LlmPrompts {
     """.trimIndent()
 
     fun breakdownSystem(learned: Language, explain: Language): String = systemBase(learned, explain) + "\n" + """
-        Task: produce a sentence-by-sentence grammar breakdown.
-        - Return every sentence of the text in order.
-        - "chunks": split each sentence into syntactic chunks (topic, object, time, place, predicate...). Concatenated in order,
-          the chunk texts should cover the sentence (whitespace/punctuation may be dropped). Give morphology and a short explanation.
-        - "grammar_points": the 1-4 most important grammar patterns of the sentence with a clear explanation and one example.
+        Task: produce a short grammar breakdown of every sentence, in order.
+        ${breakdownRoleRules(learned)}
     """.trimIndent()
 
     fun breakdownUser(source: String, learned: Language, explain: Language): String =
         translateUser(source, learned, explain)
+
+    /**
+     * On-device breakdown of one sentence. Neighbor sentences are context only.
+     * [includeTranslation] is false when the Reader already translated this sentence.
+     */
+    fun localBreakdownSystem(
+        learned: Language,
+        explain: Language,
+        includeTranslation: Boolean,
+    ): String {
+        val translationRule = if (includeTranslation) {
+            "- \"translation\": a natural translation of that sentence and nothing else."
+        } else {
+            "- Do not include a translation; it is already known."
+        }
+        return systemBase(learned, explain) + "\n" + """
+            Task: produce a grammar breakdown of only the text under "Sentence to analyse".
+            - Analyse that sentence and nothing else.
+            - Any "Previous sentence" or "Next sentence" is context only, to resolve omitted subjects, pronouns, particles that depend on the next clause, and tone. Never chunk, translate, or explain them, and never include them in the JSON.
+            ${breakdownRoleRules(learned)}
+            $translationRule
+        """.trimIndent()
+    }
+
+    fun localBreakdownUser(
+        sentence: String,
+        previous: String?,
+        next: String?,
+        learned: Language,
+        explain: Language,
+    ): String = buildString {
+        appendLine("Learned language: ${learned.englishName} (${learned.code})")
+        appendLine("Explanation language: ${explain.englishName} (${explain.code})")
+        if (!previous.isNullOrBlank()) {
+            appendLine("Previous sentence (context only, do not analyse):")
+            appendLine("<<<")
+            appendLine(previous)
+            appendLine(">>>")
+        }
+        appendLine("Sentence to analyse:")
+        appendLine("<<<")
+        appendLine(sentence)
+        appendLine(">>>")
+        if (!next.isNullOrBlank()) {
+            appendLine("Next sentence (context only, do not analyse):")
+            appendLine("<<<")
+            appendLine(next)
+            append(">>>")
+        }
+    }.trimEnd()
+
+    private fun breakdownRoleRules(learned: Language) = """
+        - Identify only "subject", "verb", and "object_or_complement".
+        - Copy "subject", "verb", and "object_or_complement" from the original sentence, in ${learned.englishName}. Do not translate those three fields.
+        - A direct object receives an action.
+        - After a linking verb, the description is a subject complement, not an object.
+        - Leave a role as an empty string if it is omitted. Do not invent a separate "is" if the sentence has none.
+        - "grammar_notes": one or two short sentences, only for modifying grammar such as a conditional. Empty string for a plain subject-verb-object or copula sentence.
+        - Do not call a complement an object in the notes.
+    """.trimIndent()
 
     /** Appended to the system prompt when the provider only supports plain JSON mode. */
     fun schemaFallbackSuffix(schemaJson: String): String = """

@@ -105,31 +105,34 @@ data class BreakdownResult(
     val sentences: List<SentenceBreakdown> = emptyList(),
 )
 
+/**
+ * On-device generation payload for one grammar sentence. The app fills [SentenceBreakdown.text]
+ * and the parent [BreakdownResult] language codes.
+ */
+@Serializable
+data class LocalSentenceBreakdown(
+    val translation: String = "",
+    val subject: String = "",
+    val verb: String = "",
+    @SerialName("object_or_complement") val objectOrComplement: String = "",
+    @SerialName("grammar_notes") val grammarNotes: String = "",
+) {
+    fun toSentenceBreakdown(text: String, reusedTranslation: String? = null) = SentenceBreakdown(
+        text = text,
+        translation = reusedTranslation?.takeIf { it.isNotBlank() } ?: translation,
+        subject = subject,
+        verb = verb,
+        objectOrComplement = objectOrComplement,
+        grammarNotes = grammarNotes,
+    )
+}
+
 @Serializable
 data class SentenceBreakdown(
     val text: String,
     val translation: String,
-    val chunks: List<Chunk> = emptyList(),
-    @SerialName("grammar_points") val grammarPoints: List<GrammarPoint> = emptyList(),
-)
-
-@Serializable
-data class Chunk(
-    /** Surface text of the chunk (may be more than one word). */
-    val text: String,
-    /** Role in the sentence: Topic, Object, Predicate, Time... */
-    val role: String = "",
-    /** Morphological composition, e.g. "도서관 (library) + 에 (to)". */
-    val morph: String = "",
-    val explanation: String = "",
-    /** Dictionary form of the head word, used when exporting to Anki. */
-    val lemma: String = "",
-    val reading: String = "",
-    val meaning: String = "",
-)
-
-@Serializable
-data class GrammarPoint(
-    val name: String,
-    val body: String,
+    val subject: String = "",
+    val verb: String = "",
+    @SerialName("object_or_complement") val objectOrComplement: String = "",
+    @SerialName("grammar_notes") val grammarNotes: String = "",
 )

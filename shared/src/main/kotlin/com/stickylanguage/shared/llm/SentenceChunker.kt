@@ -7,6 +7,7 @@ import com.stickylanguage.shared.model.SentencePair
 import com.stickylanguage.shared.model.TranslationResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.runningFold
@@ -20,6 +21,8 @@ import kotlinx.coroutines.sync.withPermit
  */
 object SentenceChunker {
     private val splitter = Regex("""(?<=[.!?。！？…])\s+|\n+""")
+    private val sentenceStops = setOf('.', '!', '?', '。', '！', '？', '…')
+    private val whitespace = Regex("""\s+""")
 
     /** The delimiters around the text in the translate prompts, which models sometimes copy. */
     private val promptMarkers = Regex("<<<|>>>")
@@ -30,6 +33,40 @@ object SentenceChunker {
         val parts = splitter.split(trimmed).map { it.trim() }.filter { it.isNotEmpty() }
         return parts.ifEmpty { listOf(trimmed) }
     }
+
+    /**
+     * Grammar units: split only after sentence stops, never on newlines.
+     * Newlines inside a unit become spaces so a wrapped clause stays one sentence.
+     */
+    fun splitForBreakdown(text: String): List<String> {
+        val normalized = whitespace.replace(text.trim(), " ").trim()
+        if (normalized.isEmpty()) return emptyList()
+        val parts = mutableListOf<String>()
+        val current = StringBuilder()
+        var i = 0
+        while (i < normalized.length) {
+            val ch = normalized[i]
+            current.append(ch)
+            if (ch in sentenceStops) {
+                while (i + 1 < normalized.length && normalized[i + 1] in sentenceStops) {
+                    i++
+                    current.append(normalized[i])
+                }
+                val piece = current.toString().trim()
+                if (piece.isNotEmpty()) parts += piece
+                current.clear()
+                while (i + 1 < normalized.length && normalized[i + 1].isWhitespace()) i++
+            }
+            i++
+        }
+        val tail = current.toString().trim()
+        if (tail.isNotEmpty()) parts += tail
+        return parts.ifEmpty { listOf(normalized) }
+    }
+
+    /** True when [result] already has every grammar unit of [source]. */
+    fun breakdownCovers(result: BreakdownResult, source: String): Boolean =
+        result.sentences.map { it.text } == splitForBreakdown(source)
 
     /** Chunk when there is more than one sentence or the text is long. */
     fun shouldChunk(text: String, charThreshold: Int = 180): Boolean {
@@ -111,7 +148,86 @@ object SentenceChunker {
     }
 
     /** Digits alone don't count: numbers need no translation, and the model only comments on them. */
-    private fun hasLetters(text: String): Boolean = text.any { it.isLetter() }
+    internal fun hasLetters(text: String): Boolean = text.any { it.isLetter() }
+
+    /** Previous and next letter-bearing grammar units around [index], skipping letterless pieces. */
+    fun breakdownNeighbors(parts: List<String>, index: Int): Pair<String?, String?> {
+        val previous = parts.subList(0, index).lastOrNull(::hasLetters)
+        val next = parts.subList(index + 1, parts.size).firstOrNull(::hasLetters)
+        return previous to next
+    }
+
+    /**
+     * Reuses a Reader translation when it matches [sentence], including when translation
+     * split on newlines and several consecutive translated sentences cover this grammar unit.
+     */
+    fun reusedTranslation(sentence: String, translation: TranslationResult?): String? {
+        if (translation == null || !translation.isComplete) return null
+        val target = whitespace.replace(sentence, " ").trim()
+        val parts = translation.sentences
+        for (start in parts.indices) {
+            val joinedSource = StringBuilder()
+            val joinedTranslation = StringBuilder()
+            for (end in start until parts.size) {
+                val piece = parts[end]
+                val pieceTranslation = piece.translation ?: return@reusedTranslation null
+                if (joinedSource.isNotEmpty()) joinedSource.append(' ')
+                if (joinedTranslation.isNotEmpty()) joinedTranslation.append(' ')
+                joinedSource.append(whitespace.replace(piece.text, " ").trim())
+                joinedTranslation.append(pieceTranslation.trim())
+                val current = joinedSource.toString()
+                if (current == target) return joinedTranslation.toString().ifBlank { null }
+                if (current.length >= target.length || !target.startsWith("$current ")) break
+            }
+        }
+        return null
+    }
+
+    /**
+     * Breaks [source] down one grammar sentence at a time and emits a growing [BreakdownResult]
+     * after each finished sentence. The last emission covers every unit.
+     *
+     * [analyse] receives the sentence, previous/next letter-bearing neighbors, and a reused
+     * translation when one matches. Letterless pieces skip [analyse]. [resumeFrom] is reused
+     * when its sentence texts are a prefix of the current split.
+     */
+    fun breakdownEachSentenceProgressive(
+        source: String,
+        learned: Language,
+        explain: Language,
+        resumeFrom: BreakdownResult?,
+        translation: TranslationResult?,
+        analyse: suspend (sentence: String, previous: String?, next: String?, reusedTranslation: String?) -> SentenceBreakdown,
+    ): Flow<BreakdownResult> = flow {
+        val parts = splitForBreakdown(source)
+        val reusable = resumeFrom?.sentences?.takeIf { resumed ->
+            resumed.isNotEmpty() &&
+                resumed.size <= parts.size &&
+                resumed.map(SentenceBreakdown::text) == parts.take(resumed.size) &&
+                resumed.all { it.subject.isNotBlank() || it.verb.isNotBlank() || !hasLetters(it.text) }
+        }.orEmpty()
+        val assembled = mutableListOf<SentenceBreakdown>()
+        fun snapshot() = BreakdownResult(
+            sourceLanguage = learned.code,
+            explanationLanguage = explain.code,
+            sentences = assembled.toList(),
+        )
+        for (index in parts.indices) {
+            val sentence = parts[index]
+            val existing = reusable.getOrNull(index)
+            val breakdown = when {
+                existing != null -> existing
+                !hasLetters(sentence) -> SentenceBreakdown(text = sentence, translation = sentence)
+                else -> {
+                    val (previous, next) = breakdownNeighbors(parts, index)
+                    analyse(sentence, previous, next, reusedTranslation(sentence, translation))
+                        .copy(text = sentence)
+                }
+            }
+            assembled += breakdown
+            emit(snapshot())
+        }
+    }
 
     fun mergeBreakdowns(
         learned: Language,

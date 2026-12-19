@@ -1,12 +1,11 @@
 package com.stickylanguage.app.ui.anki
 
 import com.stickylanguage.shared.anki.ExportNote
-import com.stickylanguage.shared.model.Chunk
 import com.stickylanguage.shared.model.Token
 import com.stickylanguage.shared.model.TranslationResult
 
 /**
- * Everything the word pop-up needs, built from either a Reader token or a Grammar chunk.
+ * Everything the word pop-up needs, built from a Reader token.
  */
 data class WordLookup(
     val surface: String,
@@ -46,18 +45,5 @@ data class WordLookup(
                 languageCode = languageCode,
             )
         }
-
-        fun fromChunk(chunk: Chunk, sentence: String, sentenceTranslation: String, languageCode: String) = WordLookup(
-            surface = chunk.text,
-            lemma = chunk.lemma,
-            reading = chunk.reading,
-            pos = chunk.role,
-            meanings = listOfNotNull(chunk.meaning.takeIf { it.isNotBlank() }, chunk.morph.takeIf { it.isNotBlank() }),
-            grammar = chunk.explanation,
-            example = "",
-            sentence = sentence,
-            sentenceTranslation = sentenceTranslation,
-            languageCode = languageCode,
-        )
     }
 }

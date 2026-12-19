@@ -68,38 +68,45 @@ object LlmSchemas {
         "notes" to stringArray("One short grammar note per requested word, in the same order. Empty string if none."),
     )
 
-    private fun chunk(includeReading: Boolean): JsonObject {
+    private val subject = str("Subject of the sentence, copied from the original sentence in the learned language. Do not translate. Empty string if omitted.")
+    private val verb = str("Main verb or predicate, copied from the original sentence in the learned language. Do not translate. Empty string if omitted. Do not invent a separate 'is' if the sentence has none.")
+    private val objectOrComplement = str(
+        "Direct object, or subject complement after a linking verb such as 'is', copied from the original sentence in the learned language. Do not translate. Empty string if none.",
+    )
+    private val grammarNotesField = str(
+        "One or two short sentences about modifying grammar such as a conditional. Empty string if none.",
+    )
+
+    private fun sentenceBreakdown(): JsonObject = obj(
+        "text" to str("The sentence exactly as in the source text."),
+        "translation" to str("Natural translation of the sentence."),
+        "subject" to subject,
+        "verb" to verb,
+        "object_or_complement" to objectOrComplement,
+        "grammar_notes" to grammarNotesField,
+    )
+
+    fun breakdown(): JsonObject = obj(
+        "source_language" to str("ISO 639-1 code of the source language."),
+        "explanation_language" to str("ISO 639-1 code of the explanation language."),
+        "sentences" to arr(sentenceBreakdown(), "Every sentence of the source text, in order."),
+    )
+
+    /**
+     * Slim on-device payload for one sentence. Language codes and sentence text are filled by the app.
+     * [includeTranslation] is false when a matching Reader translation is reused.
+     */
+    fun localSentenceBreakdown(includeTranslation: Boolean): JsonObject {
         val props = listOfNotNull(
-            "text" to str("Surface text of the chunk, exactly as in the sentence."),
-            "role" to str("Syntactic role: Topic, Subject, Object, Time, Place, Destination, Companion, Predicate, Modifier, Connector..."),
-            "morph" to str("Morphological composition, e.g. '도서관 (library) + 에 (to)'."),
-            "explanation" to str("One or two sentences explaining this chunk in the explanation language."),
-            "lemma" to str("Dictionary form of the head word of the chunk."),
-            ("reading" to str("Romanization or reading of the head word. Empty string if not applicable."))
-                .takeIf { includeReading },
-            "meaning" to str("Concise meaning of the head word."),
+            ("translation" to str("Natural translation of this sentence."))
+                .takeIf { includeTranslation },
+            "subject" to subject,
+            "verb" to verb,
+            "object_or_complement" to objectOrComplement,
+            "grammar_notes" to grammarNotesField,
         )
         return obj(*props.toTypedArray())
     }
-
-    val grammarPoint: JsonObject = obj(
-        "name" to str("Short name of the grammar pattern, e.g. 'N은/는 — topic particle'."),
-        "body" to str("Two to four sentences explaining usage, with one short example."),
-    )
-
-    private fun sentenceBreakdown(includeReading: Boolean): JsonObject = obj(
-        "text" to str("The sentence exactly as in the source text."),
-        "translation" to str("Natural translation of the sentence."),
-        "chunks" to arr(chunk(includeReading), "The sentence split into syntactic chunks in order; concatenated they cover the sentence."),
-        "grammar_points" to arr(grammarPoint, "The one to four most important grammar patterns in this sentence."),
-    )
-
-    /** [includeReading] is false when the user turned pronunciation off in Settings. */
-    fun breakdown(includeReading: Boolean): JsonObject = obj(
-        "source_language" to str("ISO 639-1 code of the source language."),
-        "explanation_language" to str("ISO 639-1 code of the explanation language."),
-        "sentences" to arr(sentenceBreakdown(includeReading), "Every sentence of the source text, in order."),
-    )
 
     /** Human-readable shape description for providers without JSON-schema support. */
     fun describe(schema: JsonObject): String = schema.toString()

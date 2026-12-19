@@ -15,6 +15,7 @@ import com.stickylanguage.shared.llm.parsePartialWordDetails
 import com.stickylanguage.shared.model.BreakdownResult
 import com.stickylanguage.shared.model.GrammarQuery
 import com.stickylanguage.shared.model.Language
+import com.stickylanguage.shared.model.LocalSentenceBreakdown
 import com.stickylanguage.shared.model.SentenceTranslation
 import com.stickylanguage.shared.model.TranslationResult
 import com.stickylanguage.shared.model.WordDetails
@@ -92,17 +93,37 @@ class LocalLlmBackend @Inject constructor(
         learned: Language,
         explain: Language,
         includeReading: Boolean,
-    ): BreakdownResult = withModel {
-        val chunks = if (SentenceChunker.shouldChunk(source)) SentenceChunker.split(source) else listOf(source.trim())
-        val parts = chunks.map { chunk ->
-            complete(
-                system = LlmPrompts.breakdownSystem(learned, explain),
-                user = LlmPrompts.breakdownUser(chunk, learned, explain),
-                schema = LlmSchemas.breakdown(includeReading),
-                serializer = BreakdownResult.serializer(),
-            )
-        }
-        if (parts.size == 1) parts.first() else SentenceChunker.mergeBreakdowns(learned, explain, parts)
+    ): BreakdownResult = breakdownProgressive(
+        source, learned, explain, includeReading, resumeFrom = null, translation = null,
+    ).last()
+
+    /**
+     * Emits a growing breakdown after each finished sentence. On failure the flow throws after the
+     * finished sentences have been emitted. Sentences already analysed in [resumeFrom] are not
+     * generated again, if they are a prefix of the current grammar split.
+     */
+    fun breakdownProgressive(
+        source: String,
+        learned: Language,
+        explain: Language,
+        includeReading: Boolean,
+        resumeFrom: BreakdownResult?,
+        translation: TranslationResult?,
+    ): Flow<BreakdownResult> = modelFlow {
+        emitAll(
+            SentenceChunker.breakdownEachSentenceProgressive(
+                source, learned, explain, resumeFrom, translation,
+            ) { sentence, previous, next, reusedTranslation ->
+                val includeTranslation = reusedTranslation.isNullOrBlank()
+                complete(
+                    system = LlmPrompts.localBreakdownSystem(learned, explain, includeTranslation),
+                    user = LlmPrompts.localBreakdownUser(sentence, previous, next, learned, explain),
+                    schema = LlmSchemas.localSentenceBreakdown(includeTranslation),
+                    serializer = LocalSentenceBreakdown.serializer(),
+                    appendSchema = false,
+                ).toSentenceBreakdown(sentence, reusedTranslation)
+            },
+        )
     }
 
     /** One word per call: small models can't reliably emit a large structured batch. */
@@ -286,8 +307,13 @@ class LocalLlmBackend @Inject constructor(
         user: String,
         schema: JsonObject,
         serializer: KSerializer<T>,
+        appendSchema: Boolean = true,
     ): T {
-        val systemWithSchema = system + LlmPrompts.schemaFallbackSuffix(LlmSchemas.describe(schema))
+        val systemWithSchema = if (appendSchema) {
+            system + LlmPrompts.schemaFallbackSuffix(LlmSchemas.describe(schema))
+        } else {
+            system
+        }
         var retries = 1
         var lastError: LlmException? = null
         _phase.value = LocalEnginePhase.Generating

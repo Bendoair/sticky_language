@@ -63,7 +63,7 @@ class RemoteLlmBackend(
     ): BreakdownResult =
         complete(
             schemaName = "sticky_breakdown",
-            schema = LlmSchemas.breakdown(includeReading),
+            schema = LlmSchemas.breakdown(),
             system = LlmPrompts.breakdownSystem(learned, explain),
             user = LlmPrompts.breakdownUser(source, learned, explain),
             serializer = BreakdownResult.serializer(),

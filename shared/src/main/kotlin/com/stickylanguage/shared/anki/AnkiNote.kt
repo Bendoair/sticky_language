@@ -1,6 +1,5 @@
 package com.stickylanguage.shared.anki
 
-import com.stickylanguage.shared.model.Chunk
 import com.stickylanguage.shared.model.Token
 
 /**
@@ -66,15 +65,6 @@ data class ExportNote(
             word = token.lemma.ifBlank { token.surface },
             reading = token.reading,
             meaning = token.meanings.joinToString("; ").ifBlank { token.surface },
-            sentence = sentence,
-            sentenceTranslation = sentenceTranslation,
-            languageCode = languageCode,
-        )
-
-        fun fromChunk(chunk: Chunk, sentence: String, sentenceTranslation: String, languageCode: String) = ExportNote(
-            word = chunk.lemma.ifBlank { chunk.text },
-            reading = chunk.reading,
-            meaning = chunk.meaning.ifBlank { chunk.morph }.ifBlank { chunk.text },
             sentence = sentence,
             sentenceTranslation = sentenceTranslation,
             languageCode = languageCode,
